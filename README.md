@@ -1,61 +1,62 @@
 # HMCL Steam Bridge
 
-Play Minecraft Java Edition from Steam on Windows x64. Keep managing versions, accounts and mods in [HMCL](https://github.com/HMCL-dev/HMCL). Press **Play** in Steam to choose an exported instance in a small Windows dialog, start a favorite immediately, or open HMCL as usual.
+Launch Minecraft Java Edition from Steam on Windows x64. Pick an instance from **HMCL's current game directory** each time, or save a favorite for one-click launch. HMCL manages your account, Java runtime, mods and game files. Live mode requires no exported scripts.
 
 ## Install
 
-Use [Scoop](https://scoop.sh) and the [margin bucket](https://github.com/prettycation/margin). Skip the first command if you already have the bucket.
+With [Scoop](https://scoop.sh) and the [margin bucket](https://github.com/prettycation/margin):
 
 ```powershell
 scoop bucket add margin https://github.com/prettycation/margin
 scoop install margin/prettycation.hmcl-steam-bridge
 ```
 
-Alternatively, extract the [Windows x64 ZIP](https://github.com/prettycation/hmcl-steam-bridge/releases/latest/download/hmcl-steam-windows-x64.zip) to a permanent directory and add it to PATH. Open a new terminal.
+Skip the first command if you already have the bucket. To upgrade, run `scoop update prettycation.hmcl-steam-bridge`. Alternatively, extract the [Windows x64 ZIP](https://github.com/prettycation/hmcl-steam-bridge/releases/latest/download/hmcl-steam-windows-x64.zip) to a permanent folder and add that folder to PATH. Keep **hmcl-steam-agent.jar** next to **hmcl-steam.exe**.
 
-## Choose a version from Steam
+Live mode targets [HMCL 3.17.3 for Windows](https://github.com/HMCL-dev/HMCL/releases/tag/v3.17.3) with Java 17 or newer. The adapter calls internal APIs which may change between HMCL releases.
 
-1. Run `hmcl-steam folder` to open the private instance directory. Copy its path.
-2. In HMCL, select an instance and use **Generate launch script**. Save the Windows batch file in that directory. The file name becomes the menu label. For example, save `Fabric 1.21.bat` and `Vanilla.bat` to offer two choices.
-3. Run `hmcl-steam menu` to preview the picker. Double-click an instance or select it and press **Play**. The bridge runs the exported script directly, skipping the HMCL main window.
-4. Run `hmcl-steam detect`. Find your Steam account folder number under `userdata`. For example, use `12345678` for `userdata\\12345678\\config`.
-5. **Exit Steam completely**, then run the command below with your own number. Restart Steam and launch **Minecraft**.
+## Set up Steam
 
-```powershell
-hmcl-steam add 12345678 --menu
-```
-
-The bridge provides the picker. It requires Windows PowerShell 5.1 and Windows Forms. Cancel closes the dialog without starting a game.
-
-> **Keep exported scripts private.** They can contain account tokens and run commands. Only use batch files you export yourself. Re-export after a login expires or when Java, loader, instance paths or launch arguments change. Direct launch does not refresh credentials or repair missing files.
-
-## Start a favorite immediately
-
-Use the exact name shown by `hmcl-steam list`, without the file extension. The first command tests a direct launch. The second sets the same instance as the Steam default while Steam is closed.
+1. Open HMCL, select your game directory and account, and launch an instance once. Choose the launcher visibility setting that closes HMCL after game launch if you want Steam to stop tracking the launcher. Exit HMCL before using the bridge.
+2. Run the commands below. The first shows your HMCL path and Steam account folders. The second opens HMCL briefly, reads the visible instance IDs and closes it. The third lets you try the picker.
 
 ```powershell
-hmcl-steam play "Fabric 1.21"
-hmcl-steam add 12345678 --instance "Fabric 1.21"
+hmcl-steam detect
+hmcl-steam live-list
+hmcl-steam live
 ```
 
-Repeat `add` with another mode to update the same shortcut. The bridge preserves the Steam app ID and tags and backs up an existing shortcuts.vdf before editing it. If you already have a Minecraft shortcut pointing to another executable, update it manually or remove it before using `add`.
+3. Exit Steam completely. Replace `12345678` with the number in your Steam `userdata\\12345678\\config` path. Run **one** command, then restart Steam and press **Play** on **Minecraft**.
 
-## Other launch options
-
-To configure Steam manually, add `hmcl-steam.exe` as a non-Steam game and set its launch options using the table below.
-
-| Steam launch options | Result |
+| What happens when you press Play | Command |
 | --- | --- |
-| `menu` | Choose an exported instance |
-| `play "Fabric 1.21"` | Run one exported instance |
-| `launch "D:\\Games\\HMCL.exe"` | Open HMCL for sign-in and version selection |
+| Choose a version in a dialog | `hmcl-steam add 12345678 --live` |
+| Start one instance immediately | `hmcl-steam add 12345678 --live --id "Fabric 1.21"` |
 
-Run `hmcl-steam add 12345678 "D:\\Games\\HMCL.exe"` to set the third mode automatically. Close any existing HMCL window first. This mode tracks the first game JVM in the launcher's process tree. Steam controls friend activity, playtime and overlay support.
+Use the exact ID printed by `live-list`. To test a favorite without Steam, run `hmcl-steam live --id "Fabric 1.21"`. The picker runs in HMCL's JVM. The launcher may appear briefly before minimizing. Restore it from the taskbar if a prompt needs attention.
 
-## Implementation
+The bridge detects common Scoop paths including `HMCL-dev.HMCL`. To specify the Windows launcher explicitly, append `--hmcl "D:\\Games\\HMCL.exe"` to a live command. The Steam shortcut records this path. The active directory and account come from that copy of HMCL each time.
 
-Direct launch uses [HMCL's Windows script export](https://github.com/HMCL-dev/HMCL/blob/a2c98af57d21f90dd189b17fd5373f1908b5433b/HMCLCore/src/main/java/org/jackhuang/hmcl/launch/DefaultLauncher.java). The bridge waits for the script to finish. The picker lists only exported batch files in `%LOCALAPPDATA%\\hmcl-steam\\instances`. To inspect installed versions separately, use `hmcl-steam list "D:\\Games\\.minecraft"`.
+## Upgrading from the script picker
 
-[Mica's shortcut manager](https://github.com/Mica-Technologies/minecraft-launcher/blob/9b4a9bf7a0554dc3b4df67e57585641f6eacaaae/rust/crates/mmcl-steam/src/shortcuts.rs) informed ownership checks and in-place updates. [Launchpad's game monitor](https://github.com/VolantisDev/Launchpad/blob/42014397e65deac3187039cb1889dc4f700b3bf2/Lib/LaunchpadLauncher/Game/GameBase.ahk) informed the window-class fallback for Java descendants in HMCL mode.
+Close Steam and run `hmcl-steam add 12345678 --live` once. With the same bridge executable path, this updates the existing launch options while keeping the shortcut ID and tags. A backup is saved before changing an existing shortcuts.vdf. For a manually managed shortcut, set the target to the bridge EXE and the launch options to `live` or `live --id "Fabric 1.21"`.
 
-Build with stable Rust and MSVC on Windows. Exit Steam before running `cargo test --all-targets`, then run `cargo build --release --locked`. Tests use a temporary Steam profile and simulated games.
+Older `menu` and `play` shortcuts still run exported batch files. Live mode never reads these files. They can contain tokens, so keep them private and remove obsolete copies once you have switched.
+
+## How it works
+
+- Inspired by [HMCL-MCP](https://github.com/vfyjxf/HMCL-MCP), a per-launch Java agent uses HMCL's [JVM options](https://github.com/HMCL-dev/HMCL/blob/v3.17.3/docs/Contributing.md). It reads the selected repository on the JavaFX thread and calls [Instances.launch](https://github.com/HMCL-dev/HMCL/blob/v3.17.3/HMCL/src/main/java/org/jackhuang/hmcl/ui/instances/Instances.java). No MCP server or Node.js installation is required.
+- HMCL handles sign-in and refresh through [LauncherHelper](https://github.com/HMCL-dev/HMCL/blob/v3.17.3/HMCL/src/main/java/org/jackhuang/hmcl/game/LauncherHelper.java). If authorization expires or is revoked, sign in again in HMCL. No script regeneration is needed.
+- [Mica](https://github.com/Mica-Technologies/minecraft-launcher/blob/9b4a9bf7a0554dc3b4df67e57585641f6eacaaae/rust/crates/mmcl-steam/src/shortcuts.rs) informed shortcut ownership checks. [Launchpad](https://github.com/VolantisDev/Launchpad/blob/42014397e65deac3187039cb1889dc4f700b3bf2/Lib/LaunchpadLauncher/Game/GameBase.ahk) informed window detection. The bridge tracks the first matching Java descendant. Steam controls activity, playtime and overlay behavior.
+
+## Build
+
+On Windows with a JDK 17+ and Rust MSVC, exit Steam and run:
+
+```powershell
+javac --release 17 -d classes agent/Bridge.java
+jar cfm hmcl-steam-agent.jar agent/MANIFEST.MF -C classes .
+cargo test --all-targets
+cargo build --release --locked
+Copy-Item hmcl-steam-agent.jar target/release/
+```

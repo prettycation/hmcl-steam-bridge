@@ -27,13 +27,6 @@ function Test-LaunchRequest([bool] $picker) {
                 return
             }
             if ($process.HasExited) { throw 'Bridge exited before requesting sign-in' }
-            if ($picker) {
-                $window = Get-Process java,javaw,HMCL -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'Minecraft' | Select-Object -First 1
-                if ($window) {
-                    $shell = New-Object -ComObject WScript.Shell
-                    if ($shell.AppActivate($window.Id)) { $shell.SendKeys('{ENTER}') }
-                }
-            }
             Start-Sleep -Seconds 1
         }
         throw "No sign-in prompt (picker=$picker)"
@@ -43,5 +36,14 @@ function Test-LaunchRequest([bool] $picker) {
 }
 Test-LaunchRequest $false
 Start-Sleep -Seconds 3
+javac --release 17 -d fixture-classes agent/PickerTest.java
+if ($LASTEXITCODE) { throw 'Could not compile UI test' }
+"Premain-Class: PickerTest" | Set-Content picker-test.mf -Encoding ascii
+jar cfm picker-test.jar picker-test.mf -C fixture-classes .
+if ($LASTEXITCODE) { throw 'Could not package UI test' }
+$env:HMCL_JAVA_OPTS = '"-javaagent:' + (Resolve-Path 'picker-test.jar').Path + '"'
+$env:PICKER_RESULT = Join-Path $dir 'picker-clicked.txt'
 Test-LaunchRequest $true
+if ((Get-Content $env:PICKER_RESULT) -ne 'BridgeFixture') { throw 'Picker fixture was not selected' }
+Write-Host 'Verified selection in the real Swing picker.'
 exit 0
