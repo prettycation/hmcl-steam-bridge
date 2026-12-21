@@ -11,7 +11,7 @@ scoop bucket add margin https://github.com/prettycation/margin
 scoop install margin/prettycation.hmcl-steam-bridge
 ```
 
-Skip the first command if you already have the bucket. To upgrade, run `scoop update prettycation.hmcl-steam-bridge`. Alternatively, extract the [Windows x64 ZIP](https://github.com/prettycation/hmcl-steam-bridge/releases/latest/download/hmcl-steam-windows-x64.zip) to a permanent folder and add that folder to PATH. Keep **hmcl-steam-agent.jar** next to **hmcl-steam.exe**.
+Skip the first command if you already have the bucket. To upgrade, run `scoop update prettycation.hmcl-steam-bridge`. Alternatively, extract the [Windows x64 ZIP](https://github.com/prettycation/hmcl-steam-bridge/releases/latest/download/hmcl-steam-windows-x64.zip) to a permanent folder and add that folder to PATH. Keep **hmcl-steam-agent.jar**, **hmcl-steam-gui.exe** and **hmcl-steam.exe** together.
 
 Live mode targets [HMCL 3.17.3 for Windows](https://github.com/HMCL-dev/HMCL/releases/tag/v3.17.3) with Java 17 or newer. The adapter calls internal APIs which may change between HMCL releases.
 
@@ -39,9 +39,17 @@ Use the exact ID printed by `live-list`. To test a favorite without Steam, run `
 
 The bridge detects common Scoop paths including `HMCL-dev.HMCL`. To specify the Windows launcher explicitly, append `--hmcl "D:\\Games\\HMCL.exe"` to a live command. By default Steam saves only `live` and an optional `--id`. The bridge looks up HMCL on every launch. Only an explicit `--hmcl` pins the launcher path. The active directory and account come from that copy of HMCL each time.
 
+## Steam artwork and launch behavior
+
+Exit Steam and run `hmcl-steam add --live` again after upgrading from v0.5 or earlier. Repeat your `--id` or `--hmcl` options to keep a pinned instance or launcher. Steam starts the GUI entry without a console. The CLI remains available for diagnostics.
+
+The add command downloads missing portrait, landscape and hero images from the Microsoft Store catalog for Minecraft Java & Bedrock Edition for PC. Existing artwork is preserved. Run the same command again to retry a download, or set `HMCL_STEAM_NO_ART=1` to skip artwork requests.
+
+Steam friends see the standard non-Steam game activity. Custom Steam Rich Presence requires Steamworks integration and published localization tokens.
+
 ## Upgrading from the script picker
 
-Close Steam and run `hmcl-steam add --live` once. With the same bridge executable path, this updates the existing launch options while keeping the shortcut ID and tags. A backup is saved before changing an existing shortcuts.vdf. For a manually managed shortcut, set the target to the bridge EXE and the launch options to `live` or `live --id "Fabric 1.21"`.
+Close Steam and run `hmcl-steam add --live` once. With the same bridge executable path, this updates the existing launch options while keeping the shortcut ID and tags. A backup is saved before changing an existing shortcuts.vdf. For a manually managed shortcut, set the target to `hmcl-steam-gui.exe` and the launch options to `live` or `live --id "Fabric 1.21"`.
 
 Older `menu` and `play` shortcuts still run exported batch files. Live mode never reads these files. They can contain tokens, so keep them private and remove obsolete copies once you have switched.
 

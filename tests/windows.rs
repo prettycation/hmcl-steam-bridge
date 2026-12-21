@@ -12,7 +12,7 @@ fn install_into_an_isolated_steam_profile() {
     let file = dir.join("shortcuts.vdf");
     let old = b"\0shortcuts\0\x08\x08";
     fs::write(&file,old).unwrap();
-    let add = || Command::new(CLI).env("STEAM_DIR",tmp.path())
+    let add = || Command::new(CLI).env("HMCL_STEAM_NO_ART","1").env("STEAM_DIR",tmp.path())
         .args(["add","42"]).arg(&hmcl).output().unwrap();
     let first = add();
     assert!(first.status.success(), "{}",String::from_utf8_lossy(&first.stderr));
@@ -41,7 +41,7 @@ fn tracks_a_game_that_outlives_its_launcher() {
     "#).unwrap();
     assert!(Command::new("rustc").current_dir(dir).args(["mock.rs","-o","HMCL.exe"]).status().unwrap().success());
     fs::copy(dir.join("HMCL.exe"),dir.join("javaw.exe")).unwrap();
-    let mut child = Command::new(CLI).arg("launch").arg(dir.join(Path::new("HMCL.exe"))).spawn().unwrap();
+    let mut child = Command::new(CLI).env("HMCL_STEAM_NO_ART","1").arg("launch").arg(dir.join(Path::new("HMCL.exe"))).spawn().unwrap();
     for _ in 0..100 {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success() && dir.join("done").exists());
@@ -62,7 +62,7 @@ fn direct_launch_and_menu_share_one_steam_entry() {
     fs::create_dir_all(&config).unwrap();
     let name = "模组 & 1.21 !";
     fs::write(scripts.join(format!("{name}.bat")), b"@echo off\r\necho done>ran.txt\r\npause\r\n").unwrap();
-    let run = |args: &[&str]| Command::new(CLI).env("LOCALAPPDATA",root.path())
+    let run = |args: &[&str]| Command::new(CLI).env("HMCL_STEAM_NO_ART","1").env("LOCALAPPDATA",root.path())
         .env("STEAM_DIR",root.path()).args(args).output().unwrap();
     assert!(!run(&["play","..\\untrusted"]).status.success());
     assert!(!run(&["add","42","--instance","missing"]).status.success());
@@ -96,7 +96,7 @@ fn live_scoop_detection_and_shortcut_switching() {
     fs::create_dir_all(&dir).unwrap();
     fs::create_dir_all(&config).unwrap();
     fs::write(dir.join("hmcl.exe"), []).unwrap();
-    let run = |args: &[&str]| Command::new(CLI).env("SCOOP",root.path())
+    let run = |args: &[&str]| Command::new(CLI).env("HMCL_STEAM_NO_ART","1").env("SCOOP",root.path())
         .env_remove("HMCL_STEAM_HMCL").env("STEAM_DIR",root.path()).args(args).output().unwrap();
     assert!(run(&["add","42","--live"]).status.success());
     let file = config.join("shortcuts.vdf");
@@ -151,7 +151,7 @@ fn detection_skips_the_bridge_and_its_aliases() {
 #[test]
 fn add_live_uses_the_only_steam_account() {
     let root = tempfile::tempdir().unwrap();
-    let run = |args: &[&str]| Command::new(CLI).env("STEAM_DIR", root.path())
+    let run = |args: &[&str]| Command::new(CLI).env("HMCL_STEAM_NO_ART","1").env("STEAM_DIR", root.path())
         .args(args).output().unwrap();
     let users = root.path().join("userdata");
     for name in ["0/config", "temp/config", "001/config", "123"] {

@@ -14,6 +14,7 @@ fn string(input: &mut &[u8]) -> Result<Vec<u8>> {
 struct Entry {
     name: Vec<u8>,
     exe: Vec<u8>,
+    exe_range: Option<std::ops::Range<usize>>,
     options: Option<std::ops::Range<usize>>,
     id: Option<u32>,
 }
@@ -38,7 +39,12 @@ fn scan(input: &mut &[u8], depth: usize, next: &mut u32, entries: &mut Vec<Entry
                 let s = string(input)?;
                 if depth != 1 { continue; }
                 if key.eq_ignore_ascii_case(b"AppName") { entry.name = s; }
-                else if key.eq_ignore_ascii_case(b"Exe") { entry.exe = s; }
+                else if key.eq_ignore_ascii_case(b"Exe") {
+                    if entry.exe_range.replace(start..start+s.len()).is_some() {
+                        return Err("Ambiguous executable".into());
+                    }
+                    entry.exe = s;
+                }
                 else if key.eq_ignore_ascii_case(b"LaunchOptions") {
                     if entry.options.replace(start..start+s.len()).is_some() {
                         return Err("Ambiguous launch options".into());
@@ -60,7 +66,13 @@ fn scan(input: &mut &[u8], depth: usize, next: &mut u32, entries: &mut Vec<Entry
 
 const EMPTY: &[u8] = b"\0shortcuts\0\x08\x08";
 
+#[cfg(test)]
 fn append(old: &[u8], exe: &str, dir: &str, options: &str) -> Result<Vec<u8>> {
+    Ok(update(old, exe, exe, dir, options)?.0)
+}
+
+fn update(old: &[u8], exe: &str, legacy: &str, dir: &str, options: &str) -> Result<(Vec<u8>, u32)> {
+    let legacy = format!("\"{legacy}\"");
     let exe = format!("\"{exe}\"");
     let id = crc32fast::hash(format!("{exe}Minecraft").as_bytes()) | 0x80000000;
     let mut input = old.strip_prefix(b"\0shortcuts\0").ok_or("Invalid shortcuts.vdf")?;
@@ -68,25 +80,27 @@ fn append(old: &[u8], exe: &str, dir: &str, options: &str) -> Result<Vec<u8>> {
     let mut entries = vec![];
     scan(&mut input,0,&mut next,&mut entries,old.len())?;
     if input!=[8] { return Err("Unexpected VDF trailer".into()); }
-    // Only edit our own launch options, preserving Steam metadata byte for byte.
+    // Only edit our executable and launch options, preserving Steam metadata byte for byte.
     let mut target = None;
     for e in entries {
-        let ours = e.exe.eq_ignore_ascii_case(exe.as_bytes()) && e.options.as_ref()
+        let ours = (e.exe.eq_ignore_ascii_case(exe.as_bytes()) || e.exe.eq_ignore_ascii_case(legacy.as_bytes())) && e.options.as_ref()
             .is_some_and(|r| {
                 let opt = &old[r.clone()];
                 opt == b"menu" || opt == b"live" || opt.starts_with(b"live --id ") || opt.starts_with(b"live --hmcl ") || opt.starts_with(b"play \"") || opt.starts_with(b"launch \"")
             });
         if ours {
             if target.is_some() { return Err("Multiple hmcl-steam shortcuts found".into()); }
-            target = e.options;
+            target = Some((e.exe_range.unwrap(), e.options.unwrap(), e.id.unwrap_or(id)));
         } else if e.id == Some(id) || e.name.eq_ignore_ascii_case(b"Minecraft") {
             return Err("Minecraft already exists in Steam. No changes made.".into());
         }
     }
-    if let Some(range) = target {
+    if let Some((path, args, existing_id)) = target {
         let mut data = old.to_vec();
-        data.splice(range, options.bytes());
-        return Ok(data);
+        let mut edits = [(path, exe.as_str()), (args, options)];
+        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        for (range, value) in edits { data.splice(range, value.bytes()); }
+        return Ok((data, existing_id));
     }
     let mut out = old[..old.len()-2].to_vec();
     write!(out,"\0{next}\0\x02appid\0")?;
@@ -99,7 +113,23 @@ fn append(old: &[u8], exe: &str, dir: &str, options: &str) -> Result<Vec<u8>> {
         out.extend(v.to_le_bytes());
     }
     out.extend_from_slice(b"\x01DevkitGameID\0\0\x01FlatpakAppID\0\0\0tags\0\x08\x08\x08\x08");
-    Ok(out)
+    Ok((out, id))
+}
+
+fn artwork(dir: &Path, id: u32) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    let grid = dir.join("grid");
+    if grid.is_symlink() { return Err("Skipping linked grid directory".into()); }
+    fs::create_dir_all(&grid)?;
+    let exe = Path::new(&std::env::var_os("SystemRoot").ok_or("Missing SystemRoot")?)
+        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let result = std::process::Command::new(exe)
+        .creation_flags(0x08000000)
+        .args(["-NoLogo","-NoProfile","-NonInteractive","-Command",include_str!("artwork.ps1")])
+        .env("HMCL_STEAM_GRID", grid).env("HMCL_STEAM_APPID", id.to_string()).output()?;
+    if !result.status.success() { return Err(String::from_utf8_lossy(&result.stderr).into_owned().into()); }
+    print!("{}", String::from_utf8_lossy(&result.stdout));
+    Ok(())
 }
 
 fn offline() -> Result<()> {
@@ -117,10 +147,23 @@ pub fn install(dir: &Path, options: &str) -> Result<()> {
     if !dir.is_dir() || file.is_symlink() { return Err("Invalid Steam config directory or symlink".into()); }
     let existing = file.try_exists()?;
     let old = if existing { fs::read(&file)? } else { EMPTY.to_vec() };
-    let exe = stable_exe(std::env::current_exe()?);
-    let data = append(&old,exe.to_str().ok_or("Invalid executable path")?,
+    let cli = stable_exe(std::env::current_exe()?);
+    let exe = cli.with_file_name("hmcl-steam-gui.exe");
+    if !exe.is_file() { return Err("Keep hmcl-steam-gui.exe beside hmcl-steam.exe.".into()); }
+    let (data, id) = update(&old,exe.to_str().ok_or("Invalid executable path")?,
+        cli.to_str().ok_or("Invalid CLI path")?,
         exe.parent().unwrap().to_str().ok_or("Invalid directory")?,
         options)?;
+    save(dir, &file, existing, &old, &data)?;
+    if std::env::var_os("HMCL_STEAM_NO_ART").is_none() {
+        if let Err(e) = artwork(dir, id) {
+            eprintln!("Shortcut saved. Could not complete artwork. Run add again to retry. {e}");
+        }
+    }
+    Ok(())
+}
+
+fn save(dir: &Path, file: &Path, existing: bool, old: &[u8], data: &[u8]) -> Result<()> {
     if data == old { println!("Shortcut already up to date."); return Ok(()); }
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(&data)?;
@@ -180,4 +223,13 @@ fn stable_exe(exe: std::path::PathBuf) -> std::path::PathBuf {
         }
     }
     exe
+}
+
+#[test]
+fn migrate_console_target_without_changing_appid() {
+    let (old,id) = update(EMPTY, "cli.exe", "cli.exe", "dir", "live").unwrap();
+    let (new,grid) = update(&old, "hidden-gui.exe", "cli.exe", "dir", "live --id \"A\"").unwrap();
+    assert_eq!(grid, id);
+    assert!(String::from_utf8_lossy(&new).contains("hidden-gui.exe"));
+    assert_eq!(update(&new,"hidden-gui.exe","cli.exe","dir","live --id \"A\"").unwrap(), (new, id));
 }

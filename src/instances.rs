@@ -57,6 +57,7 @@ pub fn play(name: &str) -> Result<()> {
     let status = Command::new(system()?.join("cmd.exe"))
         .current_dir(path.parent().unwrap())
         .args(["/d","/v:off","/s","/c"])
+        .creation_flags(0x08000000)
         .raw_arg(r#"""%HMCL_STEAM_SCRIPT%"""#)
         .env("HMCL_STEAM_SCRIPT", &path)
         .stdin(Stdio::null()).status()?;

@@ -21,7 +21,7 @@ No arguments: open HMCL and track the first Minecraft session.";
 fn valid_launcher(path: &Path) -> bool {
     path.is_file()
         && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-        && !path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("hmcl-steam.exe"))
+        && !path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("hmcl-steam.exe") || name.eq_ignore_ascii_case("hmcl-steam-gui.exe"))
         // Compare file identities so junctions and hard links cannot hide self-launch.
         && matches!(env::current_exe().and_then(|exe| same_file::is_same_file(path, exe)), Ok(false))
 }
@@ -89,6 +89,10 @@ fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
         return Err("Invalid HMCL executable. Select the actual HMCL launcher.".into());
     }
     let mut command = Command::new(&path);
+    if env::var_os("HMCL_STEAM_QUIET").is_some() {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
     // A shim or renamed copy can have a different file identity.
     command.env("HMCL_STEAM_CHILD", "1");
     command.current_dir(path.parent().unwrap());
