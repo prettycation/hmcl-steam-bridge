@@ -1,0 +1,164 @@
+mod window;
+mod shortcuts;
+use std::{collections::HashMap, env, fs, path::{Path, PathBuf}, process::Command,
+          thread::sleep, time::{Duration, Instant}};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const HELP: &str = "hmcl-steam [launch|detect|doctor] [HMCL.exe]
+hmcl-steam list <.minecraft>
+hmcl-steam add <Steam account folder number> [HMCL.exe]
+Set HMCL_STEAM_HMCL or STEAM_DIR to override automatic detection.
+No arguments: open HMCL and track the first Minecraft session.";
+
+fn hmcl(explicit: Option<&String>) -> Option<PathBuf> {
+    if let Some(p) = explicit.map(PathBuf::from).or_else(|| env::var_os("HMCL_STEAM_HMCL").map(PathBuf::from)) {
+        return Some(p);
+    }
+    let mut dirs = Vec::new();
+    if let Ok(p) = env::current_exe() { dirs.push(p.parent()?.to_owned()); }
+    let mut roots: Vec<_> = ["SCOOP", "SCOOP_GLOBAL"].iter().filter_map(env::var_os).map(PathBuf::from).collect();
+    if let Some(p) = env::var_os("USERPROFILE") { roots.push(PathBuf::from(p).join("scoop")); }
+    if let Some(p) = env::var_os("ProgramData") { roots.push(PathBuf::from(p).join("scoop")); }
+    for root in roots {
+        for name in ["hmcl", "hmcl-dev", "hmcl-portable"] {
+            dirs.push(root.join("apps").join(name).join("current"));
+        }
+    }
+    for dir in dirs {
+        if dir.join("HMCL.exe").is_file() { return Some(dir.join("HMCL.exe")); }
+        let mut matches = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
+            name.starts_with("hmcl-") && name.ends_with(".exe") && p.is_file()
+        });
+        if let Some(p) = matches.next() {
+            if matches.next().is_none() { return Some(p); }
+        }
+    }
+    None
+}
+
+fn steam() -> Option<PathBuf> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    if let Some(p) = env::var_os("STEAM_DIR") { return Some(p.into()); }
+    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Valve\Steam").ok()?;
+    key.get_value::<String,_>("SteamPath").ok().map(PathBuf::from)
+}
+
+fn game(args: &[std::ffi::OsString]) -> bool {
+    let has = |s: &str| args.iter().any(|a| a == s);
+    has("--gameDir") && (has("--assetIndex") || has("--assetsDir") || has("--accessToken"))
+}
+
+// Keep observed parent identities across snapshots, even if HMCL exits before Java.
+fn extend(tree: &mut HashMap<Pid,u64>, rows: &[(Pid,Option<Pid>,u64)]) {
+    for &(pid,_,start) in rows {
+        if tree.get(&pid).is_some_and(|&old| old != 0 && old != start) { tree.remove(&pid); }
+    }
+    loop {
+        let n = tree.len();
+        for &(pid,parent,start) in rows {
+            if tree.get(&pid)==Some(&0) || parent.and_then(|p| tree.get(&p)).is_some_and(|&t| t<=start) {
+                tree.insert(pid,start);
+            }
+        }
+        if n == tree.len() { break; }
+    }
+}
+
+fn launch(path: &Path) -> Result<()> {
+    let path = std::path::absolute(path)?;
+    let mut child = Command::new(&path).current_dir(path.parent().unwrap()).spawn()?;
+    let root = Pid::from_u32(child.id());
+    let mut tree = HashMap::from([(root,0)]);
+    let mut sys = System::new();
+    let mut last_seen = Instant::now();
+    println!("Select a version in HMCL. Waiting for Minecraft...");
+    loop {
+        let basic = ProcessRefreshKind::nothing();
+        sys.refresh_processes_specifics(ProcessesToUpdate::All,true,basic);
+        let rows: Vec<_> = sys.processes().iter().map(|(&id,p)| (id,p.parent(),p.start_time())).collect();
+        extend(&mut tree,&rows);
+        let mut java = vec![];
+        for (&id,p) in sys.processes() {
+            if !tree.contains_key(&id) { continue; }
+            last_seen = Instant::now();
+            if matches!(p.name().to_string_lossy().to_ascii_lowercase().as_str(),"java.exe"|"javaw.exe") {
+                java.push(id);
+            }
+        }
+        if !java.is_empty() {
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&java),true,basic.with_cmd(UpdateKind::Always));
+            for id in java {
+                if let Some(p) = sys.process(id).filter(|p| game(p.cmd()) || window::has_game(id.as_u32())) {
+                    let started = p.start_time();
+                    println!("Tracking Minecraft PID {id}");
+                    loop {
+                        sleep(Duration::from_secs(1));
+                        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]),true,basic);
+                        if sys.process(id).map(|p| p.start_time()) != Some(started) { return Ok(()); }
+                    }
+                }
+            }
+        }
+        if child.try_wait()?.is_some() && last_seen.elapsed() > Duration::from_secs(4) {
+            return Err("HMCL exited before a Minecraft process was recognized.".into());
+        }
+        sleep(Duration::from_millis(350));
+    }
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let cmd = args.first().map(String::as_str).unwrap_or("launch");
+    let path = hmcl(args.get(if cmd=="add" {2} else {1}));
+    match cmd {
+        "-h"|"--help"|"help" => println!("{HELP}"),
+        "doctor"|"detect" => {
+            println!("HMCL: {:?}",path.filter(|p| p.is_file()));
+            println!("Steam: {:?}",steam());
+            if let Some(root) = steam() {
+                for entry in fs::read_dir(root.join("userdata"))? {
+                    let dir = entry?.path();
+                    if dir.join("config").is_dir() { println!("Account: {}",dir.display()); }
+                }
+            }
+        }
+        "list" => {
+            for entry in fs::read_dir(Path::new(args.get(1).ok_or(HELP)?).join("versions"))? {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if entry.path().join(format!("{name}.json")).is_file() { println!("{name}"); }
+            }
+        }
+        "launch"|"add" => {
+            let p = path.filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+                .ok_or("HMCL.exe not found. Supply its full path or set HMCL_STEAM_HMCL.")?;
+            if cmd=="launch" { launch(&p)?; }
+            else {
+                let account = args.get(1).ok_or(HELP)?.parse::<u32>()?;
+                let dir = steam().ok_or("Steam not found")?.join("userdata").join(account.to_string()).join("config");
+                shortcuts::install(&dir,&std::path::absolute(p)?)?;
+            }
+        }
+        _ => return Err(HELP.into()),
+    }
+    Ok(())
+}
+
+#[test]
+fn distinguish_launcher() {
+    assert!(!game(&["-jar".into(),"HMCL.jar".into()]));
+    assert!(!game(&["--gameDir".into()]));
+    assert!(game(&["--gameDir".into(),"world".into(),"--assetsDir".into()]));
+}
+
+#[test]
+fn nested_and_reused_pids() {
+    let [a,b,c,d] = [1,2,3,4].map(Pid::from_u32);
+    let mut tree = HashMap::from([(a,0)]);
+    extend(&mut tree,&[(c,Some(b),12),(b,Some(a),11),(a,None,10),(d,None,1)]);
+    assert!(tree.contains_key(&c) && !tree.contains_key(&d));
+    extend(&mut tree,&[(b,None,15),(d,Some(b),16)]);
+    assert!(!tree.contains_key(&d));
+}
