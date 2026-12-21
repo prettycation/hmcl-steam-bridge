@@ -41,7 +41,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.repository == 'prettycation/hmcl-steam-bridge' &&
       (github.ref_type == 'tag' || (github.ref == 'refs/heads/main' &&
-      github.event.head_commit.message == 'chore(release): publish v0.3.1'))
+      github.event.head_commit.message == 'chore(release): publish v0.4.0'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -53,13 +53,13 @@ jobs:
       - name: Publish verified package
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.1' }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.4.0' }}
         run: |
           sha256sum -c SHA256SUMS
           set -euo pipefail
           unzip -t hmcl-steam-windows-x64.zip
-          if [[ "$TAG" == "v0.3.1" ]]; then
-            notes=(--notes "Prevents recursive launches when the bridge detects itself as HMCL. Tested with HMCL 3.17.3 on Windows. Keep the agent JAR beside the EXE. Steam now resolves HMCL on every launch unless you explicitly pass --hmcl. To update a v0.3.0 shortcut, exit Steam and refresh it with hmcl-steam add <account> --live. Include --id for a fixed instance.")
+          if [[ "$TAG" == "v0.4.0" ]]; then
+            notes=(--notes "Exit Steam and run hmcl-steam add --live. A single Steam account is selected automatically. With several accounts, choose one in the Windows dialog or pass an account number as before. Add --id to pin a Minecraft instance.")
           else
             notes=(--generate-notes)
           fi
