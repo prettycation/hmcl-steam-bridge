@@ -1,0 +1,64 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --all-targets
+      - run: cargo build --release --locked
+      - run: |
+          ./target/release/hmcl-steam.exe --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive -Path target/release/hmcl-steam.exe, README.md, Cargo.lock -DestinationPath hmcl-steam-windows-x64.zip
+          $hash = (Get-FileHash hmcl-steam-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  hmcl-steam-windows-x64.zip" | Set-Content SHA256SUMS -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            hmcl-steam-windows-x64.zip
+            SHA256SUMS
+          if-no-files-found: error
+  release:
+    if: >-
+      github.event_name == 'push' && github.repository == 'prettycation/hmcl-steam-bridge' &&
+      (github.ref_type == 'tag' || (github.ref == 'refs/heads/main' &&
+      github.event.head_commit.message == 'chore(release): publish v0.1.0'))
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Publish verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
+        run: |
+          sha256sum -c SHA256SUMS
+          set -euo pipefail
+          unzip -t hmcl-steam-windows-x64.zip
+          if [[ "$TAG" == "v0.1.0" ]]; then
+            notes=(--notes "Launch HMCL from Steam on Windows x64. Extract the ZIP to a permanent folder and follow README.md to add Minecraft. The bridge tracks the first Java game by process ancestry, game arguments and window ownership. Select your instance inside HMCL. Windows tests use simulated processes. Live Steam presence and overlay behavior remain unverified.")
+          else
+            notes=(--generate-notes)
+          fi
+          export GH_REPO="$GITHUB_REPOSITORY"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "HMCL Steam Bridge $TAG" "${notes[@]}" hmcl-steam-windows-x64.zip SHA256SUMS
+          gh release view "$TAG" --json url,assets,isDraft,targetCommitish
+          gh release download "$TAG" --dir published
+          cd published
+          sha256sum -c SHA256SUMS
+          cmp ../hmcl-steam-windows-x64.zip hmcl-steam-windows-x64.zip
