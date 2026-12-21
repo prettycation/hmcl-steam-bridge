@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           unzip -t hmcl-steam-windows-x64.zip
           if [[ "$TAG" == "v0.3.1" ]]; then
-            notes=(--notes "Prevents recursive launches when the bridge detects itself as HMCL. Tested with HMCL 3.17.3 on Windows. Keep the agent JAR beside the EXE. If a v0.3.0 Steam shortcut points --hmcl at hmcl-steam.exe, exit Steam and recreate the shortcut with hmcl-steam add <account> --live. Include --id for a fixed instance.")
+            notes=(--notes "Prevents recursive launches when the bridge detects itself as HMCL. Tested with HMCL 3.17.3 on Windows. Keep the agent JAR beside the EXE. Steam now resolves HMCL on every launch unless you explicitly pass --hmcl. To update a v0.3.0 shortcut, exit Steam and refresh it with hmcl-steam add <account> --live. Include --id for a fixed instance.")
           else
             notes=(--generate-notes)
           fi
