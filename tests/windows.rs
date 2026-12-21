@@ -147,3 +147,41 @@ fn detection_skips_the_bridge_and_its_aliases() {
     let nested = Command::new(&bridge).env("HMCL_STEAM_CHILD", "1").output().unwrap();
     assert!(String::from_utf8_lossy(&nested.stderr).contains("Recursive bridge launch blocked"));
 }
+
+#[test]
+fn add_live_uses_the_only_steam_account() {
+    let root = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| Command::new(CLI).env("STEAM_DIR", root.path())
+        .args(args).output().unwrap();
+    let users = root.path().join("userdata");
+    for name in ["0/config", "temp/config", "001/config", "123"] {
+        fs::create_dir_all(users.join(name)).unwrap();
+    }
+    let empty = run(&["add", "--live"]);
+    assert!(!empty.status.success());
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("No Steam account"));
+    let config = users.join("42/config");
+    fs::create_dir_all(&config).unwrap();
+    let result = run(&["add", "--live"]);
+    assert!(result.status.success(), "{result:?}");
+    let file = config.join("shortcuts.vdf");
+    let before = fs::read(&file).unwrap();
+    assert!(String::from_utf8_lossy(&before).contains("LaunchOptions\0live\0"));
+    assert!(run(&["add","--live","--id","Fabric"]).status.success());
+    let saved = fs::read(&file).unwrap();
+    assert!(String::from_utf8_lossy(&saved).contains("live --id \"Fabric\""));
+    fs::create_dir_all(users.join("73/config")).unwrap();
+    assert!(run(&["add","73","--live"]).status.success());
+    assert_eq!(saved, fs::read(&file).unwrap());
+    assert!(users.join("73/config/shortcuts.vdf").exists());
+}
+
+#[test]
+fn account_picker_can_select_the_second_entry() {
+    let script = include_str!("../src/picker.ps1").replace("switch ($form.ShowDialog())",
+        "if ($play.Text -ne 'Select' -or $list.Items.Count -ne 2) { throw 'Wrong picker' }\n$list.SelectedIndex = 1\nswitch ('OK')");
+    let result = Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-STA","-Command",&script])
+        .env("HMCL_STEAM_PICKER","accounts").env("HMCL_STEAM_CHOICES","Account 42\nAccount 73").output().unwrap();
+    assert!(result.status.success(),"{result:?}");
+    assert_eq!(result.stdout,b"1");
+}

@@ -26,12 +26,14 @@ hmcl-steam live-list
 hmcl-steam live
 ```
 
-3. Exit Steam completely. Replace `12345678` with the number in your Steam `userdata\\12345678\\config` path. Run **one** command, then restart Steam and press **Play** on **Minecraft**.
+3. Exit Steam completely. Run **one** command, then restart Steam and press **Play** on **Minecraft**.
 
 | What happens when you press Play | Command |
 | --- | --- |
-| Choose a version in a dialog | `hmcl-steam add 12345678 --live` |
-| Start one instance immediately | `hmcl-steam add 12345678 --live --id "Fabric 1.21"` |
+| Choose a version in a dialog | `hmcl-steam add --live` |
+| Start one instance immediately | `hmcl-steam add --live --id "Fabric 1.21"` |
+
+With one Steam account, the bridge adds the shortcut automatically. With several accounts, choose one in the dialog. Cancel leaves all shortcuts unchanged. To skip the dialog, use the account folder number shown by `hmcl-steam detect`, for example `hmcl-steam add 12345678 --live`.
 
 Use the exact ID printed by `live-list`. To test a favorite without Steam, run `hmcl-steam live --id "Fabric 1.21"`. The picker runs in HMCL's JVM. The launcher may appear briefly before minimizing. Restore it from the taskbar if a prompt needs attention.
 
@@ -39,7 +41,7 @@ The bridge detects common Scoop paths including `HMCL-dev.HMCL`. To specify the 
 
 ## Upgrading from the script picker
 
-Close Steam and run `hmcl-steam add 12345678 --live` once. With the same bridge executable path, this updates the existing launch options while keeping the shortcut ID and tags. A backup is saved before changing an existing shortcuts.vdf. For a manually managed shortcut, set the target to the bridge EXE and the launch options to `live` or `live --id "Fabric 1.21"`.
+Close Steam and run `hmcl-steam add --live` once. With the same bridge executable path, this updates the existing launch options while keeping the shortcut ID and tags. A backup is saved before changing an existing shortcuts.vdf. For a manually managed shortcut, set the target to the bridge EXE and the launch options to `live` or `live --id "Fabric 1.21"`.
 
 Older `menu` and `play` shortcuts still run exported batch files. Live mode never reads these files. They can contain tokens, so keep them private and remove obsolete copies once you have switched.
 

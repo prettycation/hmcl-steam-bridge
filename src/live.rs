@@ -1,4 +1,4 @@
-use crate::{hmcl, launch, shortcuts, steam, Result};
+use crate::{hmcl, launch, Result};
 use std::{env, fs, path::{Path,PathBuf}, process::Command};
 
 pub struct Session {
@@ -72,12 +72,10 @@ fn options(path: Option<&Path>, id: Option<&str>) -> String {
     result
 }
 
-pub fn add(account: &str, args: &[String]) -> Result<()> {
+pub fn shortcut_options(args: &[String]) -> Result<String> {
     let (exe,id) = parse(args)?;
     let path = exe.map(|p| resolve(Some(p))).transpose()?;
-    let dir = steam().ok_or("Steam not found")?.join("userdata")
-        .join(account.parse::<u32>()?.to_string()).join("config");
-    shortcuts::install(&dir,&options(path.as_deref(),id.as_deref()))
+    Ok(options(path.as_deref(),id.as_deref()))
 }
 
 pub fn run(args: &[String], list: bool) -> Result<()> {

@@ -10,10 +10,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str = "hmcl-steam [launch|detect|doctor] [HMCL.exe]
 hmcl-steam live [--hmcl <HMCL.exe>] [--id <instance>]
 hmcl-steam live-list [--hmcl <HMCL.exe>]
-hmcl-steam add <account> --live [--hmcl <HMCL.exe>] [--id <instance>]
+hmcl-steam add [account] --live [--hmcl <HMCL.exe>] [--id <instance>]
 hmcl-steam folder | list [<.minecraft>] | menu | play <instance>
-hmcl-steam add <account> --menu | --instance <instance>
-hmcl-steam add <Steam account folder number> [HMCL.exe]
+hmcl-steam add [account] --menu | --instance <instance>
+hmcl-steam add [account] [HMCL.exe]
 Set HMCL_STEAM_HMCL or STEAM_DIR to override automatic detection.
 No arguments: open HMCL and track the first Minecraft session.";
 
@@ -144,6 +144,68 @@ fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
     }
 }
 
+fn accounts(root: &Path) -> Result<Vec<u32>> {
+    let entries = match fs::read_dir(root.join("userdata")) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
+        if id != 0 && name.to_str() == Some(id.to_string().as_str()) && entry.path().join("config").is_dir() {
+            ids.push(id);
+        }
+    }
+    ids.sort_unstable();
+    Ok(ids)
+}
+
+fn select_account(ids: &[u32], explicit: Option<u32>,
+                  pick: impl FnOnce(&str) -> Result<String>) -> Result<Option<u32>> {
+    if let Some(id) = explicit {
+        if !ids.contains(&id) { return Err("Unknown Steam account. Run hmcl-steam detect.".into()); }
+        return Ok(Some(id));
+    }
+    match ids {
+        [] => Err("No Steam account found. Sign in to Steam once, then exit Steam and retry.".into()),
+        [id] => Ok(Some(*id)),
+        _ => {
+            let labels = ids.iter().map(|&id| format!("Account {id}   (SteamID64 {})",
+                76561197960265728u64 + u64::from(id))).collect::<Vec<_>>().join("\n");
+            let choice = pick(&labels)?;
+            if choice.is_empty() { return Ok(None); }
+            Ok(Some(*ids.get(choice.parse::<usize>()?).ok_or("Invalid Steam account selection")?))
+        }
+    }
+}
+
+fn add(args: &[String]) -> Result<()> {
+    let (explicit, rest) = match args {
+        [first, rest @ ..] if first.bytes().all(|b| b.is_ascii_digit()) => (Some(first.parse::<u32>()?), rest),
+        _ => (None, args),
+    };
+    let options = match rest {
+        [flag, tail @ ..] if flag == "--live" => live::shortcut_options(tail)?,
+        [flag] if flag == "--menu" => "menu".to_string(),
+        [flag, name] if flag == "--instance" => instances::options(name)?,
+        [] | [_] if !rest.first().is_some_and(|s| s.starts_with("--")) => {
+            let exe = hmcl(rest.first()).ok_or("HMCL.exe not found. Supply its full path.")?;
+            format!("launch \"{}\"", std::path::absolute(exe)?.display())
+        }
+        _ => return Err(HELP.into()),
+    };
+    let root = steam().ok_or("Steam not found")?;
+    let Some(id) = select_account(&accounts(&root)?, explicit, |labels| instances::pick(labels, true))?
+        else { return Ok(()) };
+    let dir = root.join("userdata").join(id.to_string()).join("config");
+    shortcuts::install(&dir, &options)?;
+    println!("Minecraft shortcut saved for Steam account {id}.");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     if env::var_os("HMCL_STEAM_CHILD").is_some() {
         return Err("Recursive bridge launch blocked. Check the HMCL path.".into());
@@ -157,14 +219,13 @@ fn main() -> Result<()> {
             println!("HMCL: {:?}",hmcl(args.get(1)));
             println!("Steam: {:?}",steam());
             if let Some(root) = steam() {
-                for entry in fs::read_dir(root.join("userdata"))? {
-                    let dir = entry?.path();
-                    if dir.join("config").is_dir() { println!("Account: {}",dir.display()); }
+                for id in accounts(&root)? {
+                    println!("Account: {}", root.join("userdata").join(id.to_string()).display());
                 }
             }
         }
         "live"|"live-list" => live::run(&args[1..],cmd=="live-list")?,
-        "add" if args.get(2).is_some_and(|s| s=="--live") => live::add(&args[1],&args[3..])?,
+        "add" => add(&args[1..])?,
         "folder" => instances::open_folder()?,
         "list" if args.len()==1 => instances::list()?,
         "menu" => instances::menu()?,
@@ -176,25 +237,9 @@ fn main() -> Result<()> {
                 if entry.path().join(format!("{name}.json")).is_file() { println!("{name}"); }
             }
         }
-        "add" if matches!(args.get(2).map(String::as_str),Some("--menu"|"--instance")) => {
-            let options = match (args[2].as_str(),args.len()) {
-                ("--menu",3) => "menu".to_owned(),
-                ("--instance",4) => instances::options(&args[3])?,
-                _ => return Err(HELP.into()),
-            };
-            let account = args[1].parse::<u32>()?;
-            let dir = steam().ok_or("Steam not found")?.join("userdata").join(account.to_string()).join("config");
-            shortcuts::install(&dir,&options)?;
-        }
-        "launch"|"add" => {
-            let p = hmcl(args.get(if cmd=="add" {2} else {1}))
-                .ok_or("HMCL.exe not found. Supply its full path or set HMCL_STEAM_HMCL.")?;
-            if cmd=="launch" { launch(&p,None)?; }
-            else {
-                let account = args.get(1).ok_or(HELP)?.parse::<u32>()?;
-                let dir = steam().ok_or("Steam not found")?.join("userdata").join(account.to_string()).join("config");
-                shortcuts::install(&dir,&format!("launch \"{}\"",std::path::absolute(p)?.display()))?;
-            }
+        "launch" => {
+            let p = hmcl(args.get(1)).ok_or("HMCL.exe not found. Supply its full path or set HMCL_STEAM_HMCL.")?;
+            launch(&p, None)?;
         }
         _ => return Err(HELP.into()),
     }
@@ -216,4 +261,18 @@ fn nested_and_reused_pids() {
     assert!(tree.contains_key(&c) && !tree.contains_key(&d));
     extend(&mut tree,&[(b,None,15),(d,Some(b),16)]);
     assert!(!tree.contains_key(&d));
+}
+
+#[test]
+fn account_selection_handles_cancel_and_explicit_ids() {
+    let ids = [42, 73];
+    assert_eq!(select_account(&ids, None, |labels| {
+        assert_eq!(labels.lines().count(), 2);
+        assert!(labels.lines().nth(1).unwrap().contains("Account 73"));
+        Ok("1".into())
+    }).unwrap(), Some(73));
+    assert_eq!(select_account(&ids, None, |_| Ok(String::new())).unwrap(), None);
+    assert!(select_account(&ids, None, |_| Ok("2".into())).is_err());
+    assert_eq!(select_account(&ids, Some(42), |_| panic!()).unwrap(), Some(42));
+    assert!(select_account(&ids, Some(99), |_| panic!()).is_err());
 }

@@ -37,6 +37,12 @@ if ($env:HMCL_STEAM_CHOICES) {
     $label.Text = 'Export an HMCL .bat file to the instances folder first.'
 }
 $form.Controls.AddRange(@($list,$label,$play,$cancel,$folder))
+if ($env:HMCL_STEAM_PICKER -eq 'accounts') {
+    $form.Text = 'HMCL Steam Bridge'
+    $label.Text = 'Choose a Steam account for the Minecraft shortcut'
+    $play.Text = 'Select'
+    $folder.Visible = $false
+}
 $form.AcceptButton = $play
 $form.CancelButton = $cancel
 switch ($form.ShowDialog()) {
