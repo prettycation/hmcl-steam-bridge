@@ -101,9 +101,39 @@ fn live_scoop_detection_and_shortcut_switching() {
     assert!(run(&["add","42","--live"]).status.success());
     let file = config.join("shortcuts.vdf");
     let before = fs::read(&file).unwrap();
-    assert!(String::from_utf8_lossy(&before).contains("live --hmcl"));
+    assert!(String::from_utf8_lossy(&before).contains(&format!("live --hmcl \"{}\"",dir.join("HMCL.exe").display())));
     assert!(run(&["add","42","--live","--id","原版 1.21"]).status.success());
     assert!(String::from_utf8_lossy(&fs::read(&file).unwrap()).contains("--id \"原版 1.21\""));
     assert!(run(&["add","42","--live"]).status.success());
     assert_eq!(before,fs::read(file).unwrap());
+}
+
+#[test]
+fn detection_skips_the_bridge_and_its_aliases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let bridge = dir.join("hmcl-steam.exe");
+    fs::copy(CLI, &bridge).unwrap();
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let alias = dir.join("HMCL-1.exe");
+    fs::hard_link(&bridge, &alias).unwrap();
+    let detect = || {
+        let mut cmd = Command::new(&bridge);
+        for key in ["STEAM_DIR", "SCOOP", "SCOOP_GLOBAL", "USERPROFILE", "ProgramData"] {
+            cmd.env(key, dir);
+        }
+        cmd.env_remove("HMCL_STEAM_HMCL").arg("detect");
+        cmd
+    };
+    let check = |result: std::process::Output, expected: &str| {
+        assert!(result.status.success(), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stdout).contains(expected), "{result:?}");
+    };
+    check(detect().output().unwrap(), "HMCL: None");
+    fs::write(dir.join("HMCL-3.17.3.exe"), []).unwrap();
+    check(detect().output().unwrap(), "HMCL-3.17.3.exe");
+    check(detect().arg(&bridge).output().unwrap(), "HMCL: None");
+    check(detect().env("HMCL_STEAM_HMCL", alias).output().unwrap(), "HMCL: None");
+    let nested = Command::new(&bridge).env("HMCL_STEAM_CHILD", "1").output().unwrap();
+    assert!(String::from_utf8_lossy(&nested.stderr).contains("Recursive bridge launch blocked"));
 }

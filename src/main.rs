@@ -17,9 +17,17 @@ hmcl-steam add <Steam account folder number> [HMCL.exe]
 Set HMCL_STEAM_HMCL or STEAM_DIR to override automatic detection.
 No arguments: open HMCL and track the first Minecraft session.";
 
+fn valid_launcher(path: &Path) -> bool {
+    path.is_file()
+        && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        && !path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("hmcl-steam.exe"))
+        // Compare file identities so junctions and hard links cannot hide self-launch.
+        && matches!(env::current_exe().and_then(|exe| same_file::is_same_file(path, exe)), Ok(false))
+}
+
 fn hmcl(explicit: Option<&String>) -> Option<PathBuf> {
     if let Some(p) = explicit.map(PathBuf::from).or_else(|| env::var_os("HMCL_STEAM_HMCL").map(PathBuf::from)) {
-        return Some(p);
+        return valid_launcher(&p).then_some(p);
     }
     let mut dirs = Vec::new();
     if let Ok(p) = env::current_exe() { dirs.push(p.parent()?.to_owned()); }
@@ -33,10 +41,11 @@ fn hmcl(explicit: Option<&String>) -> Option<PathBuf> {
         }
     }
     for dir in dirs {
-        if dir.join("HMCL.exe").is_file() { return Some(dir.join("HMCL.exe")); }
+        if valid_launcher(&dir.join("HMCL.exe")) { return Some(dir.join("HMCL.exe")); }
         let mut matches = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| {
             let name = p.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
-            name.starts_with("hmcl-") && name.ends_with(".exe") && p.is_file()
+            name.strip_prefix("hmcl-").is_some_and(|suffix| suffix.starts_with(|c: char| c.is_ascii_digit()))
+                && valid_launcher(p)
         });
         if let Some(p) = matches.next() {
             if matches.next().is_none() { return Some(p); }
@@ -75,7 +84,12 @@ fn extend(tree: &mut HashMap<Pid,u64>, rows: &[(Pid,Option<Pid>,u64)]) {
 
 fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
     let path = std::path::absolute(path)?;
+    if !valid_launcher(&path) {
+        return Err("Invalid HMCL executable. Select the actual HMCL launcher.".into());
+    }
     let mut command = Command::new(&path);
+    // A shim or renamed copy can have a different file identity.
+    command.env("HMCL_STEAM_CHILD", "1");
     command.current_dir(path.parent().unwrap());
     if let Some(s) = session { s.configure(&mut command)?; }
     let mut child = command.spawn()?;
@@ -131,13 +145,16 @@ fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    if env::var_os("HMCL_STEAM_CHILD").is_some() {
+        return Err("Recursive bridge launch blocked. Check the HMCL path.".into());
+    }
     let args: Vec<_> = env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("launch");
     let path = hmcl(args.get(if cmd=="add" {2} else {1}));
     match cmd {
         "-h"|"--help"|"help" => println!("{HELP}"),
         "doctor"|"detect" => {
-            println!("HMCL: {:?}",path.filter(|p| p.is_file()));
+            println!("HMCL: {:?}",path);
             println!("Steam: {:?}",steam());
             if let Some(root) = steam() {
                 for entry in fs::read_dir(root.join("userdata"))? {
@@ -170,7 +187,7 @@ fn main() -> Result<()> {
             shortcuts::install(&dir,&options)?;
         }
         "launch"|"add" => {
-            let p = path.filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+            let p = path
                 .ok_or("HMCL.exe not found. Supply its full path or set HMCL_STEAM_HMCL.")?;
             if cmd=="launch" { launch(&p,None)?; }
             else {

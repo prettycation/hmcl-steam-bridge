@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:RUNNER_TEMP 'hmcl fixture'
 New-Item -ItemType Directory -Force $dir | Out-Null
-$exe = Join-Path $dir 'HMCL.exe'
+$exe = Join-Path $dir 'HMCL-3.17.3.exe'
 Invoke-WebRequest 'https://github.com/HMCL-dev/HMCL/releases/download/v3.17.3/HMCL-3.17.3.exe' -OutFile $exe
 if ((Get-FileHash $exe).Hash -ne '1e5141a1bf2385a5300d0229747cbd615c6cc76b10baedb4240caac752adb5a0') { throw 'HMCL checksum mismatch' }
 $env:HMCL_JAVA_HOME = $env:JAVA_HOME_21_X64
@@ -11,13 +11,15 @@ New-Item -ItemType Directory -Force $fixture | Out-Null
 $cli = Join-Path $dir 'hmcl-steam.exe'
 Copy-Item target/release/hmcl-steam.exe $cli
 Copy-Item hmcl-steam-agent.jar $dir
-$items = @(& $cli live-list --hmcl $exe)
+Remove-Item Env:HMCL_STEAM_HMCL -ErrorAction SilentlyContinue
+if (!((& $cli detect) -match 'HMCL: .*HMCL-3\.17\.3\.exe')) { throw 'Detection failed' }
+$items = @(& $cli live-list)
 if ($LASTEXITCODE -or $items -notcontains 'BridgeFixture') { throw "Discovery failed: $items" }
 Write-Host 'Located BridgeFixture through live-list.'
 Start-Sleep -Seconds 4
 function Test-LaunchRequest([bool] $picker) {
     $out = Join-Path $dir "stdout-$picker.txt"
-    $arguments = 'live --hmcl "' + $exe + '"'
+    $arguments = 'live'
     if (!$picker) { $arguments += ' --id BridgeFixture' }
     $process = Start-Process $cli -ArgumentList $arguments -RedirectStandardOutput $out -PassThru
     try {

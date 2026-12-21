@@ -56,8 +56,8 @@ fn parse(args: &[String]) -> Result<(PathBuf,Option<String>)> {
             _ => return Err("Expected [--hmcl <HMCL.exe>] [--id <instance>]".into()),
         }
     }
-    let path = hmcl(exe).filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
-        .ok_or("HMCL not found. Pass --hmcl followed by the path to HMCL.exe.")?;
+    let path = hmcl(exe)
+        .ok_or("HMCL missing or invalid. Set --hmcl to the real HMCL executable, not hmcl-steam.exe.")?;
     Ok((std::path::absolute(path)?,id))
 }
 
