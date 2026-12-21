@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.repository == 'prettycation/hmcl-steam-bridge' &&
       (github.ref_type == 'tag' || (github.ref == 'refs/heads/main' &&
-      github.event.head_commit.message == 'chore(release): publish v0.1.0'))
+      github.event.head_commit.message == 'chore(release): publish v0.2.0'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -45,13 +45,13 @@ jobs:
       - name: Publish verified package
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.0' }}
         run: |
           sha256sum -c SHA256SUMS
           set -euo pipefail
           unzip -t hmcl-steam-windows-x64.zip
-          if [[ "$TAG" == "v0.1.0" ]]; then
-            notes=(--notes "Launch HMCL from Steam on Windows x64. Extract the ZIP to a permanent folder and follow README.md to add Minecraft. The bridge tracks the first Java game by process ancestry, game arguments and window ownership. Select your instance inside HMCL. Windows tests use simulated processes. Live Steam presence and overlay behavior remain unverified.")
+          if [[ "$TAG" == "v0.2.0" ]]; then
+            notes=(--notes "Choose an exported HMCL instance from a Windows dialog or launch one directly from Steam. Export a private BAT file once per instance. See README.md for Scoop installation and account limitations.")
           else
             notes=(--generate-notes)
           fi
