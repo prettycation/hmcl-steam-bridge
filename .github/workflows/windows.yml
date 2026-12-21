@@ -19,10 +19,11 @@ jobs:
           javac --release 17 -d classes agent/Bridge.java
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           jar cfm hmcl-steam-agent.jar agent/MANIFEST.MF -C classes .
-      - name: Read a fixture with HMCL 3.17.3
-        run: ./agent/smoke.ps1
       - run: cargo test --all-targets
       - run: cargo build --release --locked
+      - name: Exercise the CLI against HMCL 3.17.3
+        timeout-minutes: 6
+        run: ./agent/smoke.ps1
       - run: |
           ./target/release/hmcl-steam.exe --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

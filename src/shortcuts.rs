@@ -74,7 +74,7 @@ fn append(old: &[u8], exe: &str, dir: &str, options: &str) -> Result<Vec<u8>> {
         let ours = e.exe.eq_ignore_ascii_case(exe.as_bytes()) && e.options.as_ref()
             .is_some_and(|r| {
                 let opt = &old[r.clone()];
-                opt == b"menu" || opt.starts_with(b"play \"") || opt.starts_with(b"launch \"")
+                opt == b"menu" || opt.starts_with(b"live --hmcl ") || opt.starts_with(b"play \"") || opt.starts_with(b"launch \"")
             });
         if ours {
             if target.is_some() { return Err("Multiple hmcl-steam shortcuts found".into()); }

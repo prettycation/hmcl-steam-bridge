@@ -87,3 +87,23 @@ fn picker_selects_the_second_item_without_showing_a_dialog() {
     assert!(result.status.success(),"{result:?}");
     assert_eq!(result.stdout,b"1");
 }
+
+#[test]
+fn live_scoop_detection_and_shortcut_switching() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("apps/HMCL-dev.HMCL/current/app");
+    let config = root.path().join("userdata/42/config");
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&config).unwrap();
+    fs::write(dir.join("hmcl.exe"), []).unwrap();
+    let run = |args: &[&str]| Command::new(CLI).env("SCOOP",root.path())
+        .env_remove("HMCL_STEAM_HMCL").env("STEAM_DIR",root.path()).args(args).output().unwrap();
+    assert!(run(&["add","42","--live"]).status.success());
+    let file = config.join("shortcuts.vdf");
+    let before = fs::read(&file).unwrap();
+    assert!(String::from_utf8_lossy(&before).contains("live --hmcl"));
+    assert!(run(&["add","42","--live","--id","原版 1.21"]).status.success());
+    assert!(String::from_utf8_lossy(&fs::read(&file).unwrap()).contains("--id \"原版 1.21\""));
+    assert!(run(&["add","42","--live"]).status.success());
+    assert_eq!(before,fs::read(file).unwrap());
+}

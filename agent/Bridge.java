@@ -139,10 +139,12 @@ public final class Bridge {
             fx(() -> {
                 if (repository != get("setting.GameDirectoryManager","getSelectedRepository"))
                     throw new IllegalStateException();
-                if (get("setting.Accounts","getSelectedAccount") == null) minimize(false);
+                boolean login = get("setting.Accounts","getSelectedAccount") == null;
+                if (login) minimize(false);
                 // Use the same entry as the Play button, including HMCL's own login and prompts.
                 type("ui.instances.Instances").getMethod("launch", type("game.HMCLGameInstance"),
                         Consumer[].class).invoke(null, instance, new Consumer<?>[0]);
+                Files.writeString(work.resolve("requested"), login ? "login" : "play");
                 return null;
             });
         } catch (Exception e) {

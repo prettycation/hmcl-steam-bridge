@@ -1,3 +1,4 @@
+mod live;
 mod instances;
 mod window;
 mod shortcuts;
@@ -7,6 +8,9 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str = "hmcl-steam [launch|detect|doctor] [HMCL.exe]
+hmcl-steam live [--hmcl <HMCL.exe>] [--id <instance>]
+hmcl-steam live-list [--hmcl <HMCL.exe>]
+hmcl-steam add <account> --live [--hmcl <HMCL.exe>] [--id <instance>]
 hmcl-steam folder | list [<.minecraft>] | menu | play <instance>
 hmcl-steam add <account> --menu | --instance <instance>
 hmcl-steam add <Steam account folder number> [HMCL.exe]
@@ -23,7 +27,8 @@ fn hmcl(explicit: Option<&String>) -> Option<PathBuf> {
     if let Some(p) = env::var_os("USERPROFILE") { roots.push(PathBuf::from(p).join("scoop")); }
     if let Some(p) = env::var_os("ProgramData") { roots.push(PathBuf::from(p).join("scoop")); }
     for root in roots {
-        for name in ["hmcl", "hmcl-dev", "hmcl-portable"] {
+        for name in ["HMCL-dev.HMCL","hmcl", "hmcl-dev", "hmcl-portable"] {
+            dirs.push(root.join("apps").join(name).join("current/app"));
             dirs.push(root.join("apps").join(name).join("current"));
         }
     }
@@ -68,15 +73,30 @@ fn extend(tree: &mut HashMap<Pid,u64>, rows: &[(Pid,Option<Pid>,u64)]) {
     }
 }
 
-fn launch(path: &Path) -> Result<()> {
+fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
     let path = std::path::absolute(path)?;
-    let mut child = Command::new(&path).current_dir(path.parent().unwrap()).spawn()?;
+    let mut command = Command::new(&path);
+    command.current_dir(path.parent().unwrap());
+    if let Some(s) = session { s.configure(&mut command)?; }
+    let mut child = command.spawn()?;
+    let start = Instant::now();
     let root = Pid::from_u32(child.id());
     let mut tree = HashMap::from([(root,0)]);
     let mut sys = System::new();
     let mut last_seen = Instant::now();
-    println!("Select a version in HMCL. Waiting for Minecraft...");
+    let mut reported = false;
+    if session.is_none() { println!("Select a version in HMCL. Waiting for Minecraft..."); }
     loop {
+        if let Some(s) = session {
+            if !reported {
+                if let Some(mode) = s.requested() {
+                    if mode == "login" { println!("HMCL requested sign-in."); }
+                    else { println!("Launch requested in HMCL."); }
+                    reported = true;
+                }
+            }
+            if s.done(start.elapsed().as_secs())? { return Ok(()); }
+        }
         let basic = ProcessRefreshKind::nothing();
         sys.refresh_processes_specifics(ProcessesToUpdate::All,true,basic);
         let rows: Vec<_> = sys.processes().iter().map(|(&id,p)| (id,p.parent(),p.start_time())).collect();
@@ -126,6 +146,8 @@ fn main() -> Result<()> {
                 }
             }
         }
+        "live"|"live-list" => live::run(&args[1..],cmd=="live-list")?,
+        "add" if args.get(2).is_some_and(|s| s=="--live") => live::add(&args[1],&args[3..])?,
         "folder" => instances::open_folder()?,
         "list" if args.len()==1 => instances::list()?,
         "menu" => instances::menu()?,
@@ -150,7 +172,7 @@ fn main() -> Result<()> {
         "launch"|"add" => {
             let p = path.filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
                 .ok_or("HMCL.exe not found. Supply its full path or set HMCL_STEAM_HMCL.")?;
-            if cmd=="launch" { launch(&p)?; }
+            if cmd=="launch" { launch(&p,None)?; }
             else {
                 let account = args.get(1).ok_or(HELP)?.parse::<u32>()?;
                 let dir = steam().ok_or("Steam not found")?.join("userdata").join(account.to_string()).join("config");
