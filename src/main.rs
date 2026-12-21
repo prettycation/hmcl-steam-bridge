@@ -1,3 +1,4 @@
+mod instances;
 mod window;
 mod shortcuts;
 use std::{collections::HashMap, env, fs, path::{Path, PathBuf}, process::Command,
@@ -6,7 +7,8 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str = "hmcl-steam [launch|detect|doctor] [HMCL.exe]
-hmcl-steam list <.minecraft>
+hmcl-steam folder | list [<.minecraft>] | menu | play <instance>
+hmcl-steam add <account> --menu | --instance <instance>
 hmcl-steam add <Steam account folder number> [HMCL.exe]
 Set HMCL_STEAM_HMCL or STEAM_DIR to override automatic detection.
 No arguments: open HMCL and track the first Minecraft session.";
@@ -124,12 +126,26 @@ fn main() -> Result<()> {
                 }
             }
         }
+        "folder" => instances::open_folder()?,
+        "list" if args.len()==1 => instances::list()?,
+        "menu" => instances::menu()?,
+        "play" => instances::play(args.get(1).ok_or(HELP)?)?,
         "list" => {
             for entry in fs::read_dir(Path::new(args.get(1).ok_or(HELP)?).join("versions"))? {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if entry.path().join(format!("{name}.json")).is_file() { println!("{name}"); }
             }
+        }
+        "add" if matches!(args.get(2).map(String::as_str),Some("--menu"|"--instance")) => {
+            let options = match (args[2].as_str(),args.len()) {
+                ("--menu",3) => "menu".to_owned(),
+                ("--instance",4) => instances::options(&args[3])?,
+                _ => return Err(HELP.into()),
+            };
+            let account = args[1].parse::<u32>()?;
+            let dir = steam().ok_or("Steam not found")?.join("userdata").join(account.to_string()).join("config");
+            shortcuts::install(&dir,&options)?;
         }
         "launch"|"add" => {
             let p = path.filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
@@ -138,7 +154,7 @@ fn main() -> Result<()> {
             else {
                 let account = args.get(1).ok_or(HELP)?.parse::<u32>()?;
                 let dir = steam().ok_or("Steam not found")?.join("userdata").join(account.to_string()).join("config");
-                shortcuts::install(&dir,&std::path::absolute(p)?)?;
+                shortcuts::install(&dir,&format!("launch \"{}\"",std::path::absolute(p)?.display()))?;
             }
         }
         _ => return Err(HELP.into()),

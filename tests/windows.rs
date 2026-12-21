@@ -52,3 +52,38 @@ fn tracks_a_game_that_outlives_its_launcher() {
     let _ = child.kill();
     panic!("bridge did not exit");
 }
+
+#[test]
+fn direct_launch_and_menu_share_one_steam_entry() {
+    let root = tempfile::tempdir().unwrap();
+    let scripts = root.path().join("hmcl-steam/instances");
+    let config = root.path().join("userdata/42/config");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::create_dir_all(&config).unwrap();
+    let name = "模组 & 1.21 !";
+    fs::write(scripts.join(format!("{name}.bat")), b"@echo off\r\necho done>ran.txt\r\npause\r\n").unwrap();
+    let run = |args: &[&str]| Command::new(CLI).env("LOCALAPPDATA",root.path())
+        .env("STEAM_DIR",root.path()).args(args).output().unwrap();
+    assert!(!run(&["play","..\\untrusted"]).status.success());
+    assert!(!run(&["add","42","--instance","missing"]).status.success());
+    let game = run(&["play",name]);
+    assert!(game.status.success(), "{game:?}");
+    assert!(scripts.join("ran.txt").exists());
+    assert!(run(&["add","42","--menu"]).status.success());
+    let file = config.join("shortcuts.vdf");
+    let before = fs::read(&file).unwrap();
+    assert!(run(&["add","42","--instance",name]).status.success());
+    assert!(String::from_utf8_lossy(&fs::read(&file).unwrap()).contains(&format!("play \"{name}\"")));
+    assert!(run(&["add","42","--menu"]).status.success());
+    assert_eq!(before,fs::read(file).unwrap());
+}
+
+#[test]
+fn picker_selects_the_second_item_without_showing_a_dialog() {
+    let script = include_str!("../src/picker.ps1").replace("switch ($form.ShowDialog())",
+        "$list.SelectedIndex = 1\nswitch ('OK')");
+    let result = Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-STA","-Command",&script])
+        .env("HMCL_STEAM_CHOICES","模组 & 1.21 !\nVanilla").output().unwrap();
+    assert!(result.status.success(),"{result:?}");
+    assert_eq!(result.stdout,b"1");
+}

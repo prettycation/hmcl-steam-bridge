@@ -72,7 +72,10 @@ fn append(old: &[u8], exe: &str, dir: &str, options: &str) -> Result<Vec<u8>> {
     let mut target = None;
     for e in entries {
         let ours = e.exe.eq_ignore_ascii_case(exe.as_bytes()) && e.options.as_ref()
-            .is_some_and(|r| old[r.clone()].starts_with(b"launch \""));
+            .is_some_and(|r| {
+                let opt = &old[r.clone()];
+                opt == b"menu" || opt.starts_with(b"play \"") || opt.starts_with(b"launch \"")
+            });
         if ours {
             if target.is_some() { return Err("Multiple hmcl-steam shortcuts found".into()); }
             target = e.options;
@@ -108,16 +111,16 @@ fn offline() -> Result<()> {
     Ok(())
 }
 
-pub fn install(dir: &Path, hmcl: &Path) -> Result<()> {
+pub fn install(dir: &Path, options: &str) -> Result<()> {
     offline()?;
     let file = dir.join("shortcuts.vdf");
     if !dir.is_dir() || file.is_symlink() { return Err("Invalid Steam config directory or symlink".into()); }
     let existing = file.try_exists()?;
     let old = if existing { fs::read(&file)? } else { EMPTY.to_vec() };
-    let exe = std::env::current_exe()?;
+    let exe = stable_exe(std::env::current_exe()?);
     let data = append(&old,exe.to_str().ok_or("Invalid executable path")?,
         exe.parent().unwrap().to_str().ok_or("Invalid directory")?,
-        &format!("launch \"{}\"",hmcl.to_str().ok_or("Invalid HMCL path")?))?;
+        options)?;
     if data == old { println!("Shortcut already up to date."); return Ok(()); }
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(&data)?;
@@ -164,4 +167,17 @@ fn updating_the_launcher_preserves_steam_metadata() {
     assert_ne!(first, changed);
     assert_eq!(first, restored);
     assert!(append(&first, "other.exe", "dir", "launch \"a.exe\"").is_err());
+}
+
+// Windows may resolve Scoop's current junction to the installed version.
+fn stable_exe(exe: std::path::PathBuf) -> std::path::PathBuf {
+    if let Some(package) = exe.ancestors().nth(3) {
+        if package.parent().and_then(Path::file_name).is_some_and(|s| s.eq_ignore_ascii_case("apps")) {
+            let current = package.join("current/app/hmcl-steam.exe");
+            if let (Ok(a),Ok(b)) = (current.canonicalize(),exe.canonicalize()) {
+                if a==b { return current; }
+            }
+        }
+    }
+    exe
 }
