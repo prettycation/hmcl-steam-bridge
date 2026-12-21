@@ -1,3 +1,4 @@
+mod profiles;
 mod live;
 mod instances;
 mod window;
@@ -164,7 +165,7 @@ fn accounts(root: &Path) -> Result<Vec<u32>> {
 }
 
 fn select_account(ids: &[u32], explicit: Option<u32>,
-                  pick: impl FnOnce(&str) -> Result<String>) -> Result<Option<u32>> {
+                  pick: impl FnOnce(&[u32]) -> Result<String>) -> Result<Option<u32>> {
     if let Some(id) = explicit {
         if !ids.contains(&id) { return Err("Unknown Steam account. Run hmcl-steam detect.".into()); }
         return Ok(Some(id));
@@ -173,9 +174,7 @@ fn select_account(ids: &[u32], explicit: Option<u32>,
         [] => Err("No Steam account found. Sign in to Steam once, then exit Steam and retry.".into()),
         [id] => Ok(Some(*id)),
         _ => {
-            let labels = ids.iter().map(|&id| format!("Account {id}   (SteamID64 {})",
-                76561197960265728u64 + u64::from(id))).collect::<Vec<_>>().join("\n");
-            let choice = pick(&labels)?;
+            let choice = pick(ids)?;
             if choice.is_empty() { return Ok(None); }
             Ok(Some(*ids.get(choice.parse::<usize>()?).ok_or("Invalid Steam account selection")?))
         }
@@ -198,7 +197,10 @@ fn add(args: &[String]) -> Result<()> {
         _ => return Err(HELP.into()),
     };
     let root = steam().ok_or("Steam not found")?;
-    let Some(id) = select_account(&accounts(&root)?, explicit, |labels| instances::pick(labels, true))?
+    let Some(id) = select_account(&accounts(&root)?, explicit, |ids| {
+        let (labels, selected) = profiles::choices(&root, ids);
+        instances::pick(&labels, Some(selected))
+    })?
         else { return Ok(()) };
     let dir = root.join("userdata").join(id.to_string()).join("config");
     shortcuts::install(&dir, &options)?;
@@ -266,9 +268,8 @@ fn nested_and_reused_pids() {
 #[test]
 fn account_selection_handles_cancel_and_explicit_ids() {
     let ids = [42, 73];
-    assert_eq!(select_account(&ids, None, |labels| {
-        assert_eq!(labels.lines().count(), 2);
-        assert!(labels.lines().nth(1).unwrap().contains("Account 73"));
+    assert_eq!(select_account(&ids, None, |rows| {
+        assert_eq!(rows, &[42, 73]);
         Ok("1".into())
     }).unwrap(), Some(73));
     assert_eq!(select_account(&ids, None, |_| Ok(String::new())).unwrap(), None);

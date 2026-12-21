@@ -177,11 +177,12 @@ fn add_live_uses_the_only_steam_account() {
 }
 
 #[test]
-fn account_picker_can_select_the_second_entry() {
+fn account_picker_preselects_the_recent_second_entry() {
     let script = include_str!("../src/picker.ps1").replace("switch ($form.ShowDialog())",
-        "if ($play.Text -ne 'Select' -or $list.Items.Count -ne 2) { throw 'Wrong picker' }\n$list.SelectedIndex = 1\nswitch ('OK')");
+        "if ($play.Text -ne 'Select' -or $list.Items.Count -ne 2) { throw 'Wrong picker' }\nswitch ('OK')");
     let result = Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-STA","-Command",&script])
-        .env("HMCL_STEAM_PICKER","accounts").env("HMCL_STEAM_CHOICES","Account 42\nAccount 73").output().unwrap();
+        .env("HMCL_STEAM_SELECTED","1")
+        .env("HMCL_STEAM_PICKER","accounts").env("HMCL_STEAM_CHOICES","白蜜柑   (42)\n白蜜柑   (73)   [Most recent]").output().unwrap();
     assert!(result.status.success(),"{result:?}");
     assert_eq!(result.stdout,b"1");
 }

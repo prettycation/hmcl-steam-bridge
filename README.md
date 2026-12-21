@@ -33,7 +33,7 @@ hmcl-steam live
 | Choose a version in a dialog | `hmcl-steam add --live` |
 | Start one instance immediately | `hmcl-steam add --live --id "Fabric 1.21"` |
 
-With one Steam account, the bridge adds the shortcut automatically. With several accounts, choose one in the dialog. Cancel leaves all shortcuts unchanged. To skip the dialog, use the account folder number shown by `hmcl-steam detect`, for example `hmcl-steam add 12345678 --live`.
+With one Steam account, the bridge adds the shortcut automatically. With several accounts, the dialog shows Steam nicknames alongside account numbers and preselects the most recently used account. It reads `config/loginusers.vdf` locally. If names are unavailable, you can still choose by account number. Cancel leaves all shortcuts unchanged. To skip the dialog, use the account folder number shown by `hmcl-steam detect`, for example `hmcl-steam add 12345678 --live`.
 
 Use the exact ID printed by `live-list`. To test a favorite without Steam, run `hmcl-steam live --id "Fabric 1.21"`. The picker runs in HMCL's JVM. The launcher may appear briefly before minimizing. Restore it from the taskbar if a prompt needs attention.
 

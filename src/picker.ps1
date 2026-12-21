@@ -40,6 +40,7 @@ $form.Controls.AddRange(@($list,$label,$play,$cancel,$folder))
 if ($env:HMCL_STEAM_PICKER -eq 'accounts') {
     $form.Text = 'HMCL Steam Bridge'
     $label.Text = 'Choose a Steam account for the Minecraft shortcut'
+    $list.SelectedIndex = [int]$env:HMCL_STEAM_SELECTED
     $play.Text = 'Select'
     $folder.Visible = $false
 }

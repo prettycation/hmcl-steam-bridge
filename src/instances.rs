@@ -67,19 +67,20 @@ pub fn play(name: &str) -> Result<()> {
 pub fn menu() -> Result<()> {
     let items = entries()?;
     let names = items.iter().map(|(n,_)| n.as_str()).collect::<Vec<_>>().join("\n");
-    match pick(&names, false)?.as_str() {
+    match pick(&names, None)?.as_str() {
         "" => Ok(()),
         "folder" => open_folder(),
         index => play(&items.get(index.parse::<usize>()?).ok_or("Invalid selection")?.0),
     }
 }
 
-pub fn pick(names: &str, accounts: bool) -> Result<String> {
+pub fn pick(names: &str, account_index: Option<usize>) -> Result<String> {
     if names.encode_utf16().count() > 30000 { return Err("Too many choices".into()); }
     let result = Command::new(system()?.join(r"WindowsPowerShell\v1.0\powershell.exe"))
         .args(["-NoLogo","-NoProfile","-NonInteractive","-STA","-Command",include_str!("picker.ps1")])
         .creation_flags(0x08000000)
-        .env("HMCL_STEAM_PICKER", if accounts { "accounts" } else { "instances" })
+        .env("HMCL_STEAM_PICKER", if account_index.is_some() { "accounts" } else { "instances" })
+        .env("HMCL_STEAM_SELECTED", account_index.unwrap_or(0).to_string())
         .env("HMCL_STEAM_CHOICES",names).output()?;
     if !result.status.success() { return Err("Could not open the Windows picker".into()); }
     Ok(std::str::from_utf8(&result.stdout)?.trim().to_owned())
