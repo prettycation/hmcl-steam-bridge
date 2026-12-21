@@ -150,11 +150,11 @@ fn main() -> Result<()> {
     }
     let args: Vec<_> = env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("launch");
-    let path = hmcl(args.get(if cmd=="add" {2} else {1}));
+
     match cmd {
         "-h"|"--help"|"help" => println!("{HELP}"),
         "doctor"|"detect" => {
-            println!("HMCL: {:?}",path);
+            println!("HMCL: {:?}",hmcl(args.get(1)));
             println!("Steam: {:?}",steam());
             if let Some(root) = steam() {
                 for entry in fs::read_dir(root.join("userdata"))? {
@@ -187,7 +187,7 @@ fn main() -> Result<()> {
             shortcuts::install(&dir,&options)?;
         }
         "launch"|"add" => {
-            let p = path
+            let p = hmcl(args.get(if cmd=="add" {2} else {1}))
                 .ok_or("HMCL.exe not found. Supply its full path or set HMCL_STEAM_HMCL.")?;
             if cmd=="launch" { launch(&p,None)?; }
             else {

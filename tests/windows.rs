@@ -101,9 +101,15 @@ fn live_scoop_detection_and_shortcut_switching() {
     assert!(run(&["add","42","--live"]).status.success());
     let file = config.join("shortcuts.vdf");
     let before = fs::read(&file).unwrap();
-    assert!(String::from_utf8_lossy(&before).contains(&format!("live --hmcl \"{}\"",dir.join("HMCL.exe").display())));
+    assert!(String::from_utf8_lossy(&before).contains("LaunchOptions\0live\0"));
     assert!(run(&["add","42","--live","--id","原版 1.21"]).status.success());
-    assert!(String::from_utf8_lossy(&fs::read(&file).unwrap()).contains("--id \"原版 1.21\""));
+    assert!(String::from_utf8_lossy(&fs::read(&file).unwrap()).contains("LaunchOptions\0live --id \"原版 1.21\"\0"));
+    let exe = dir.join("hmcl.exe");
+    assert!(run(&["add","42","--live","--hmcl",exe.to_str().unwrap()]).status.success());
+    let pinned = fs::read(&file).unwrap();
+    assert!(String::from_utf8_lossy(&pinned).contains("LaunchOptions\0live --hmcl \""));
+    assert!(!run(&["add","42","--live","--hmcl",CLI]).status.success());
+    assert_eq!(pinned, fs::read(&file).unwrap());
     assert!(run(&["add","42","--live"]).status.success());
     assert_eq!(before,fs::read(file).unwrap());
 }
@@ -112,10 +118,12 @@ fn live_scoop_detection_and_shortcut_switching() {
 fn detection_skips_the_bridge_and_its_aliases() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let bridge = dir.join("hmcl-steam.exe");
+    let app = dir.join("apps/prettycation.hmcl-steam-bridge/current/app");
+    fs::create_dir_all(&app).unwrap();
+    let bridge = app.join("hmcl-steam.exe");
     fs::copy(CLI, &bridge).unwrap();
     fs::create_dir_all(dir.join("userdata")).unwrap();
-    let alias = dir.join("HMCL-1.exe");
+    let alias = app.join("HMCL-1.exe");
     fs::hard_link(&bridge, &alias).unwrap();
     let detect = || {
         let mut cmd = Command::new(&bridge);
@@ -130,7 +138,9 @@ fn detection_skips_the_bridge_and_its_aliases() {
         assert!(String::from_utf8_lossy(&result.stdout).contains(expected), "{result:?}");
     };
     check(detect().output().unwrap(), "HMCL: None");
-    fs::write(dir.join("HMCL-3.17.3.exe"), []).unwrap();
+    let launcher = dir.join("apps/HMCL-dev.HMCL/current/app");
+    fs::create_dir_all(&launcher).unwrap();
+    fs::write(launcher.join("HMCL-3.17.3.exe"), []).unwrap();
     check(detect().output().unwrap(), "HMCL-3.17.3.exe");
     check(detect().arg(&bridge).output().unwrap(), "HMCL: None");
     check(detect().env("HMCL_STEAM_HMCL", alias).output().unwrap(), "HMCL: None");

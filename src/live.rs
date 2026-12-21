@@ -45,7 +45,7 @@ impl Session {
     }
 }
 
-fn parse(args: &[String]) -> Result<(PathBuf,Option<String>)> {
+fn parse(args: &[String]) -> Result<(Option<&String>,Option<String>)> {
     let mut exe = None;
     let mut id = None;
     for pair in args.chunks(2) {
@@ -56,26 +56,33 @@ fn parse(args: &[String]) -> Result<(PathBuf,Option<String>)> {
             _ => return Err("Expected [--hmcl <HMCL.exe>] [--id <instance>]".into()),
         }
     }
-    let path = hmcl(exe)
-        .ok_or("HMCL missing or invalid. Set --hmcl to the real HMCL executable, not hmcl-steam.exe.")?;
-    Ok((std::path::absolute(path)?,id))
+    Ok((exe, id))
 }
 
-fn options(path: &Path, id: Option<&str>) -> String {
-    let mut result = format!("live --hmcl \"{}\"",path.display());
+fn resolve(exe: Option<&String>) -> Result<PathBuf> {
+    let path = hmcl(exe)
+        .ok_or("HMCL missing or invalid. Set --hmcl to the real HMCL executable, not hmcl-steam.exe.")?;
+    Ok(std::path::absolute(path)?)
+}
+
+fn options(path: Option<&Path>, id: Option<&str>) -> String {
+    let mut result = String::from("live");
+    if let Some(path) = path { result.push_str(&format!(" --hmcl \"{}\"",path.display())); }
     if let Some(name) = id { result.push_str(&format!(" --id \"{name}\"")); }
     result
 }
 
 pub fn add(account: &str, args: &[String]) -> Result<()> {
-    let (path,id) = parse(args)?;
+    let (exe,id) = parse(args)?;
+    let path = exe.map(|p| resolve(Some(p))).transpose()?;
     let dir = steam().ok_or("Steam not found")?.join("userdata")
         .join(account.parse::<u32>()?.to_string()).join("config");
-    shortcuts::install(&dir,&options(&path,id.as_deref()))
+    shortcuts::install(&dir,&options(path.as_deref(),id.as_deref()))
 }
 
 pub fn run(args: &[String], list: bool) -> Result<()> {
-    let (path,id) = parse(args)?;
+    let (exe,id) = parse(args)?;
+    let path = resolve(exe)?;
     if list && id.is_some() { return Err("live-list takes no --id".into()); }
     let session = Session { dir: tempfile::tempdir()?, id, list };
     launch(&path,Some(&session))
@@ -83,7 +90,7 @@ pub fn run(args: &[String], list: bool) -> Result<()> {
 
 #[test]
 fn quotes_non_ascii_names_and_paths() {
-    assert_eq!(options(Path::new("My Games/HMCL.exe"),Some("原版 1.21")),
+    assert_eq!(options(Some(Path::new("My Games/HMCL.exe")),Some("原版 1.21")),
         "live --hmcl \"My Games/HMCL.exe\" --id \"原版 1.21\"");
     assert!(parse(&["--id".into(),"a\"b".into()]).is_err());
 }

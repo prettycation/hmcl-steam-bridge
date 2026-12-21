@@ -35,7 +35,7 @@ hmcl-steam live
 
 Use the exact ID printed by `live-list`. To test a favorite without Steam, run `hmcl-steam live --id "Fabric 1.21"`. The picker runs in HMCL's JVM. The launcher may appear briefly before minimizing. Restore it from the taskbar if a prompt needs attention.
 
-The bridge detects common Scoop paths including `HMCL-dev.HMCL`. To specify the Windows launcher explicitly, append `--hmcl "D:\\Games\\HMCL.exe"` to a live command. The Steam shortcut records this path. The active directory and account come from that copy of HMCL each time.
+The bridge detects common Scoop paths including `HMCL-dev.HMCL`. To specify the Windows launcher explicitly, append `--hmcl "D:\\Games\\HMCL.exe"` to a live command. By default Steam saves only `live` and an optional `--id`. The bridge looks up HMCL on every launch. Only an explicit `--hmcl` pins the launcher path. The active directory and account come from that copy of HMCL each time.
 
 ## Upgrading from the script picker
 
