@@ -58,28 +58,32 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sender
-      - name: Replace and verify existing prerelease assets
+      - name: Publish and verify the fixed prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release list --limit 30 --json tagName,isPrerelease,isDraft,name
-          mapfile -t candidates < <(gh api "repos/$GH_REPO/releases" --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | startswith("presence-test")) | select(any(.assets[]; .name == "Minecraft-Presence-Test-win64.zip")) | .tag_name')
-          test "${#candidates[@]}" -eq 1
-          tag="${candidates[0]}"
-          echo "Updating $tag"
+          tag=presence-test
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == "presence-test") | {prerelease, draft}')
+          if [ -n "$releases" ]; then
+            test "$(jq -r '.prerelease and (.draft | not)' <<<"$releases")" = true
+          fi
           zip=Minecraft-Presence-Test-win64.zip
           sed -i 's/\r$//' SHA256SUMS
           sha256sum -c SHA256SUMS
           unzip -tq "$zip"
-          test "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" = true
-          gh release upload "$tag" "$zip" SHA256SUMS --clobber
-          gh release edit "$tag" --prerelease --title 'Minecraft presence probe (independent Steam session)' --notes "Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies are bundled. Choose password with Steam Guard or mobile QR login. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
+          notes="Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies are bundled. Choose password with Steam Guard or mobile QR login. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
 
           Close games before testing. This independent experiment may display Destiny 2 or affect playtime. A friend only needs to observe the desktop friends list. Live results are pending.
 
           [Source for this build](https://github.com/$GH_REPO/tree/$GITHUB_SHA/probe). The automatic source archives refer to the original tag."
+          if [ -z "$releases" ]; then
+            gh release create "$tag" "$zip" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title 'Minecraft Presence Test' --notes "$notes"
+          else
+            gh release upload "$tag" "$zip" SHA256SUMS --clobber
+            gh release edit "$tag" --prerelease --title 'Minecraft Presence Test' --notes "$notes"
+          fi
           gh release download "$tag" --dir check --pattern "$zip" --pattern SHA256SUMS
           cd check
           sha256sum -c SHA256SUMS
