@@ -1,25 +1,25 @@
-# Minecraft presence probe 2
+# Minecraft presence test 3 — GameMod
 
-Only the sender runs this Windows x64 build. Your friend just watches the expanded desktop Steam friends list.
+This is an experimental Windows x64 sender, separate from the HMCL bridge. Only the sender runs it. It works against the installed Steam client and does not require a Steam login in the probe.
 
-1. Exit the previous probe and other games. Keep Steam online. Extract both files to the same writable folder, replacing the previous test files. Use the existing non-Steam **Minecraft** test shortcut. Do not overwrite the regular HMCL bridge.
-2. Launch through Steam. Before enabling presence, confirm your friend sees Minecraft. If not, fix the baseline first.
-3. Pick a game already licensed on the sender account. The test can show that game to friends and record playtime. It does not install or run the game. Leave the separate publisher option checked for the first run.
-4. For B and C, wait 15–45 seconds. Select the observed title and enter the word and five digits from the second line, or leave it blank if missing. Check the box if the line contains anything else. Keep the generated report.
-5. Repeat with the same profile and the publisher option unchecked to isolate the effect of process separation. Close the probe after recording each run. No QR login, password, game modification or observer software is required.
+1. Close the previous probe and any running games. Keep Steam running and signed in. Use an account with a Destiny 2 license. Testing may show Destiny 2 or record its playtime. Your friend must be able to see your game activity in the expanded desktop friends list.
+2. Extract the new archive into a fresh writable folder. Launch Minecraft.exe directly, outside Steam. Do not use the non-Steam shortcut from tests 1 and 2. Confirm the test only if you accept the above.
+3. In A, ask for the actual game title before sending a status. In B and C, wait 15–45 seconds for each update. Record the actual title and the word and five digits read by your friend. Leave missing codes blank. Check the box for any extra status text.
+4. Retain report-v3-*.json. It records app and game identifiers (as strings for 64-bit IDs), setup stage, API acceptance and manual observations. Close the window to end the test. No credentials, account identifiers or raw friend text are recorded.
 
-## What this tests
+## What changed
 
-The original shortcut process keeps its Steam context in split mode. A child process starts its own Steamworks session for the selected AppID and sends two status updates over time. Only the local test codes travel over the parent/child pipe. In single-process mode, the shortcut process initializes Steamworks itself. Steam may prioritize one game or discard the status. The probe cannot force the friend's displayed name.
+The publisher requests a type 1 GameMod ID (base 1085660, mod tag MCST with bit 31 set) and title Minecraft. Steam is asked to start the same executable in marker mode. The marker reports its SteamGameId and SteamAppId over a per-run local pipe and exits when the publisher closes. It does not launch any game. The publisher sets status and steam_display = #RichStatus through the local client friends interface. The probe does not start Destiny 2 or alter game files.
 
-The [Valve localization endpoint](https://api.steampowered.com/ICommunityService/GetAppRichPresenceLocalization/v1/?appid=1085660&language=schinese) returned these formats on 2026-12-22 (English fallback when needed).
+This build depends on undocumented, version-sensitive client interfaces. It can fail or the isolated publisher can crash after a Steam update. No fallback to a normal App session or another AppID is attempted. On failure send the stage and report. missing_SpawnProcess means the required method could not be identified in that client. marker_timeout means no marker acknowledgement. license means the eligibility check failed.
 
-| Profile | Display token | Format |
-| --- | --- | --- |
-| Destiny 2 (1085660) | #RichStatus | %status% |
-| Garry's Mod (4000) | #Status_Generic | %generic% |
-| Counter-Strike 2 (730) | #bcast_Score | Score followed by %score% |
+A matching marker ID is evidence about the local process only. BOTH_OBSERVED requires all three Minecraft titles, both distinct codes and no extra words. BOTH_AFTER_UPDATE means the baseline differed. TITLE_CHANGED means both codes matched but one of the titles changed. A successful local return value alone never establishes visibility.
 
-The CS2 control no longer sets map or mode. It may still include a localized score prefix. A published token alone does not guarantee delivery.
+## References
 
-BOTH_OBSERVED requires Minecraft at baseline and on both updates, both codes matched and no reported extra text. TITLE_CHANGED means both codes matched but the title changed. EXTRA_TEXT means the title and codes matched but extra text was observed. Other results are inconclusive. Reports depend on accurate manual input. No Java agent is included.
+- [AlterWare iw6-mod](https://git.alterware.dev/alterware/iw6-mod/src/commit/f367832622fb4c62f4154e330c8ead1554bcf156/src/client/component/steam_proxy.cpp) for GameMod identity and named launch.
+- [BOIII](https://github.com/Ezz-lol/boiii-free/blob/main/src/client/component/steam_proxy.cpp) for local Steam client interfaces and app-scoped presence. Its regular App launch is not used.
+- [Valve localization data](https://api.steampowered.com/ICommunityService/GetAppRichPresenceLocalization/v1/?appid=1085660&language=schinese) for the pure text token.
+- [Iced](https://github.com/icedland/iced) for resolving the known methods in the publisher's own loaded Steam library. License included.
+
+CI tests the ID format, the window, publisher and marker communication, and report decisions offline. It cannot verify the installed Steam build or the friend's display.
