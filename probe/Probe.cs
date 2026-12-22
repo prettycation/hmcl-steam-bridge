@@ -11,8 +11,8 @@ using System.Web.Script.Serialization;
 static class Steam {
     const string dll = "steam_api64.dll";
     const CallingConvention cc = CallingConvention.Cdecl;
-    [DllImport(dll, CallingConvention=cc)] [return:MarshalAs(UnmanagedType.I1)]
-    internal static extern bool SteamAPI_Init();
+    [DllImport(dll, CallingConvention=cc)] 
+    internal static extern int SteamAPI_InitFlat([Out] byte[] message);
     [DllImport(dll, CallingConvention=cc)] internal static extern void SteamAPI_Shutdown();
     [DllImport(dll, CallingConvention=cc)] internal static extern void SteamAPI_RunCallbacks();
     [DllImport(dll, CallingConvention=cc)] internal static extern IntPtr SteamAPI_SteamFriends_v018();
@@ -88,7 +88,8 @@ sealed class Probe : Form {
             File.WriteAllText(Path.Combine(tmp,"steam_appid.txt"),"730",Encoding.ASCII);
             Environment.CurrentDirectory=tmp;
             Environment.SetEnvironmentVariable("SteamAppId","730",EnvironmentVariableTarget.Process);
-            initialized=Steam.SteamAPI_Init();
+            int result=Steam.SteamAPI_InitFlat(new byte[1024]);
+            initialized=result==0;
         } finally {
             Environment.CurrentDirectory=old;
             File.Delete(Path.Combine(tmp,"steam_appid.txt"));

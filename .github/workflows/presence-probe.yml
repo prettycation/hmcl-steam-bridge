@@ -21,7 +21,7 @@ jobs:
           Invoke-WebRequest 'https://raw.githubusercontent.com/Noxime/steamworks-rs/e3d60586908b7b8caa19e6bdfa35618d74fe5974/steamworks-sys/lib/steam/redistributable_bin/win64/steam_api64.dll' -OutFile $dll
           if ((Get-FileHash $dll).Hash -ne 'e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d') { throw 'Steam API checksum mismatch' }
           $lib = [Runtime.InteropServices.NativeLibrary]::Load((Resolve-Path $dll).Path)
-          foreach ($symbol in 'Init','Shutdown','RunCallbacks','SteamFriends_v018','SteamUtils_v011','ISteamUtils_GetAppID','ISteamFriends_ClearRichPresence','ISteamFriends_SetRichPresence') {
+          foreach ($symbol in 'InitFlat','Shutdown','RunCallbacks','SteamFriends_v018','SteamUtils_v011','ISteamUtils_GetAppID','ISteamFriends_ClearRichPresence','ISteamFriends_SetRichPresence') {
             [void][Runtime.InteropServices.NativeLibrary]::GetExport($lib, "SteamAPI_$symbol")
           }
           [Runtime.InteropServices.NativeLibrary]::Free($lib)
