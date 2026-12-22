@@ -1,61 +1,84 @@
-name: Steam presence probe
+name: Independent Steam presence probe
 on:
   push:
     branches: [test/steam-rich-presence]
+    paths: ['probe/**', '.github/workflows/presence-probe.yml']
 permissions:
   contents: read
+concurrency:
+  group: presence-test-release
+  cancel-in-progress: false
 jobs:
-  verify:
+  bundle:
     runs-on: windows-latest
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build and test sender
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked production dependencies on the runner
+        working-directory: probe
+        run: npm ci --omit=dev --ignore-scripts --no-fund --no-audit
+      - name: Package runtime files and test the extracted archive
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory dist | Out-Null
-          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/iced/1.21.0/iced.1.21.0.nupkg' -OutFile iced.zip
-          if ((Get-FileHash iced.zip).Hash -ne 'd31613617e3ddf91239bbc94a8c587849b4236e8f8a2a2ba59ea2397a1487c7a') { throw 'Iced checksum mismatch' }
-          Expand-Archive iced.zip iced
-          Copy-Item iced/lib/net45/Iced.dll dist
-          Copy-Item iced/LICENSE.txt dist/Iced-LICENSE.txt
-          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:dist\Iced.dll /out:dist\Minecraft.exe probe\Probe.cs probe\GameMod.cs
-          if ($LASTEXITCODE) { throw 'Compilation failed' }
-          $p = Start-Process ./dist/Minecraft.exe -ArgumentList '--self-test' -PassThru
-          if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw "Probe self-test failed: $($p.ExitCode)" }
-          Write-Host 'Long method and early return, GameMod ID, x64 UI, offline publisher and marker IPC and verdict checks passed. No Steam session used.'
-          Copy-Item probe/README.md dist
-          Compress-Archive dist/* Minecraft-Presence-Test-win64.zip
-          $sha=(Get-FileHash Minecraft-Presence-Test-win64.zip).Hash.ToLower()
-          "$sha  Minecraft-Presence-Test-win64.zip" | Set-Content SHA256SUMS -Encoding ascii
+          $zip = 'Minecraft-Presence-Test-win64.zip'
+          New-Item -ItemType Directory dist
+          foreach ($item in 'Start.cmd','README.md','probe.cjs','auth.cjs','package.json','package-lock.json','node_modules') {
+            Move-Item "probe/$item" dist/
+          }
+          python -c "import shutil; shutil.make_archive('Minecraft-Presence-Test-win64','zip','dist')"
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          $folder = Join-Path $env:RUNNER_TEMP 'extracted'
+          python -m zipfile -e $zip $folder
+          if ($LASTEXITCODE) { throw 'Extraction failed' }
+          Copy-Item probe/verify.cjs $folder
+          Push-Location $folder
+          node probe.cjs --self-test
+          if ($LASTEXITCODE) { throw 'Protocol check failed' }
+          node verify.cjs
+          if ($LASTEXITCODE) { throw 'Login checks failed' }
+          Pop-Location
+          ((Get-FileHash $zip).Hash.ToLowerInvariant() + '  ' + $zip) | Set-Content SHA256SUMS -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: sender
           path: |
             Minecraft-Presence-Test-win64.zip
             SHA256SUMS
-  prerelease:
-    needs: verify
-    if: github.repository == 'prettycation/hmcl-steam-bridge'
+  publish:
+    needs: bundle
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: sender
-      - env:
+      - name: Replace and verify existing prerelease assets
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          sha256sum -c SHA256SUMS
-          unzip -t Minecraft-Presence-Test-win64.zip
           tag=presence-test.3.1
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Steam presence test 3.1 (GameMod, sender only)' --notes 'Extract to a new folder. Keep Steam open and run Minecraft.exe directly. No extra shortcut, Java agent or observer software. Requires a Destiny 2 license. This experimental GameMod test uses private client interfaces that may be unavailable. It can show Destiny 2 or affect its playtime. CI is offline. Friend visibility remains unverified.' Minecraft-Presence-Test-win64.zip SHA256SUMS
-          gh release download "$tag" --dir check
-          cd check && sha256sum -c SHA256SUMS
-          gh release view "$tag" --json url,isPrerelease,targetCommitish
+          zip=Minecraft-Presence-Test-win64.zip
+          sed -i 's/\r$//' SHA256SUMS
+          sha256sum -c SHA256SUMS
+          unzip -tq "$zip"
+          test "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" = true
+          gh release upload "$tag" "$zip" SHA256SUMS --clobber
+          gh release edit "$tag" --prerelease --title 'Minecraft presence probe (independent Steam session)' --notes "Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies are bundled. Choose password with Steam Guard or mobile QR login. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
+
+          Close games before testing. This independent experiment may display Destiny 2 or affect playtime. A friend only needs to observe the desktop friends list. Live results are pending.
+
+          [Source for this build](https://github.com/$GH_REPO/tree/$GITHUB_SHA/probe). The automatic source archives refer to the original tag."
+          gh release download "$tag" --dir check --pattern "$zip" --pattern SHA256SUMS
+          cd check
+          sha256sum -c SHA256SUMS
+          cmp SHA256SUMS ../SHA256SUMS
+          cat SHA256SUMS
+          gh release view "$tag" --json url,isPrerelease
