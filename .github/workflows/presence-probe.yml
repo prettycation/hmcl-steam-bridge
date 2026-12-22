@@ -25,7 +25,7 @@ jobs:
             [void][Runtime.InteropServices.NativeLibrary]::GetExport($lib, "SteamAPI_$symbol")
           }
           [Runtime.InteropServices.NativeLibrary]::Free($lib)
-          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:dist/Minecraft.exe probe/Probe.cs
+          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:dist\Minecraft.exe probe\Probe.cs
           if ($LASTEXITCODE) { throw 'Compilation failed' }
           $p = Start-Process ./dist/Minecraft.exe -ArgumentList '--self-test' -PassThru
           if (!$p.WaitForExit(20000) -or $p.ExitCode -ne 0) { throw "Probe self-test failed: $($p.ExitCode)" }
