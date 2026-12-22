@@ -64,7 +64,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=presence-test.3.1
+          gh release list --limit 30 --json tagName,isPrerelease,isDraft,name
+          mapfile -t candidates < <(gh api "repos/$GH_REPO/releases" --jq '.[] | select(.prerelease and (.draft | not)) | select(.tag_name | startswith("presence-test")) | select(any(.assets[]; .name == "Minecraft-Presence-Test-win64.zip")) | .tag_name')
+          test "${#candidates[@]}" -eq 1
+          tag="${candidates[0]}"
+          echo "Updating $tag"
           zip=Minecraft-Presence-Test-win64.zip
           sed -i 's/\r$//' SHA256SUMS
           sha256sum -c SHA256SUMS
