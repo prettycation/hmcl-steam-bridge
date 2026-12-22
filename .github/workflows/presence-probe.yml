@@ -26,7 +26,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Compilation failed' }
           $p = Start-Process ./dist/Minecraft.exe -ArgumentList '--self-test' -PassThru
           if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw "Probe self-test failed: $($p.ExitCode)" }
-          Write-Host 'GameMod ID, x64 UI, offline publisher and marker IPC and verdict checks passed. No Steam session used.'
+          Write-Host 'Long method and early return, GameMod ID, x64 UI, offline publisher and marker IPC and verdict checks passed. No Steam session used.'
           Copy-Item probe/README.md dist
           Compress-Archive dist/* Minecraft-Presence-Test-win64.zip
           $sha=(Get-FileHash Minecraft-Presence-Test-win64.zip).Hash.ToLower()
@@ -54,8 +54,8 @@ jobs:
           set -euo pipefail
           sha256sum -c SHA256SUMS
           unzip -t Minecraft-Presence-Test-win64.zip
-          tag=presence-test.3
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Steam presence test 3 (GameMod, sender only)' --notes 'Extract to a new folder. Keep Steam open and run Minecraft.exe directly. No extra shortcut, Java agent or observer software. Requires a Destiny 2 license. This experimental GameMod test uses private client interfaces that may be unavailable. It can show Destiny 2 or affect its playtime. CI is offline. Friend visibility remains unverified.' Minecraft-Presence-Test-win64.zip SHA256SUMS
+          tag=presence-test.3.1
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Steam presence test 3.1 (GameMod, sender only)' --notes 'Extract to a new folder. Keep Steam open and run Minecraft.exe directly. No extra shortcut, Java agent or observer software. Requires a Destiny 2 license. This experimental GameMod test uses private client interfaces that may be unavailable. It can show Destiny 2 or affect its playtime. CI is offline. Friend visibility remains unverified.' Minecraft-Presence-Test-win64.zip SHA256SUMS
           gh release download "$tag" --dir check
           cd check && sha256sum -c SHA256SUMS
           gh release view "$tag" --json url,isPrerelease,targetCommitish

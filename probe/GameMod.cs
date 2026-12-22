@@ -19,6 +19,11 @@ sealed class GameMod : IDisposable {
     public string Stage = "startup", Actual = "unknown", ActualApp = "unknown";
     public int Engine;
     public bool SpawnReply;
+    bool attempted;
+    int checkedMethods, lateNames, bounded;
+    string stop="none", version="unknown";
+    [DllImport("ntdll.dll")]
+    static extern IntPtr RtlLookupFunctionEntry(ulong pc,out ulong image,IntPtr history);
     IntPtr module, friends;
     int pipe,user;
     bool sent;
@@ -76,26 +81,62 @@ sealed class GameMod : IDisposable {
         IntPtr entry=IntPtr.Add(Marshal.ReadIntPtr(obj),index*8);
         if(!Contains(entry,8,false))return IntPtr.Zero;
         IntPtr fn=Marshal.ReadIntPtr(entry);
-        return Contains(fn,256,true)?fn:IntPtr.Zero;
+        return Contains(fn,1,true)?fn:IntPtr.Zero;
+    }
+    int Length(IntPtr fn){
+        ulong image, pc=(ulong)fn.ToInt64();
+        IntPtr record=RtlLookupFunctionEntry(pc,out image,IntPtr.Zero);
+        int length=256;
+        if(record!=IntPtr.Zero && image==(ulong)module.ToInt64()){
+            ulong begin=image+(uint)Marshal.ReadInt32(record);
+            ulong end=image+(uint)Marshal.ReadInt32(record,4);
+            if(begin!=pc||end<=pc)return 0;
+            length=(int)Math.Min(4096UL,end-pc);
+            if(end-pc>4096)bounded++;
+        }else bounded++;
+        return Contains(fn,length,true)?length:0;
+    }
+    static IEnumerable<Instruction> References(byte[] data,ulong pc){
+        var decoder=Iced.Intel.Decoder.Create(64,data,pc,DecoderOptions.None);
+        while(decoder.IP-pc<(ulong)data.Length){
+            Instruction op;decoder.Decode(out op);
+            if(op.Code==Code.INVALID||op.Mnemonic==Mnemonic.Ret||op.Mnemonic==Mnemonic.Int3)yield break;
+            if(op.Mnemonic==Mnemonic.Lea&&op.IsIPRelativeMemoryOperand)yield return op;
+        }
+    }
+    public static bool CheckReader(){
+        byte[] sample=new byte[320];
+        for(int i=0;i<sample.Length;i++)sample[i]=0x90;
+        byte[] reference={0x48,0x8d,0x0d,1,0,0,0,0xc3};
+        Array.Copy(reference,0,sample,300,8);
+        int count=0;
+        foreach(var op in References(sample,4096))if(op.IPRelativeMemoryAddress==4404)count++;
+        if(count!=1)return false;
+        sample[280]=0xc3;
+        foreach(var op in References(sample,4096))return false;
+        return true;
     }
     // BOIII's name-based client interface approach. Limit resolution to the
     // requested method names and a bounded, read-only prefix of each stub.
     Dictionary<string,IntPtr> Methods(IntPtr obj,params string[] names) {
         var found=new Dictionary<string,IntPtr>();
-        var buf=new byte[256];
-        for(int i=0;i<384 && found.Count<names.Length;i++){
+        checkedMethods=0; bounded=0; stop="limit";
+        for(int i=0;i<512 && found.Count<names.Length;i++){
             IntPtr fn=Slot(obj,i);
-            if(fn==IntPtr.Zero)break;
-            Marshal.Copy(fn,buf,0,buf.Length);
-            var decoder=Iced.Intel.Decoder.Create(64,buf,(ulong)fn.ToInt64(),DecoderOptions.None);
-            for(int j=0;j<80;j++){
-                Instruction op;decoder.Decode(out op);
-                if(op.Code==Code.INVALID||op.Mnemonic==Mnemonic.Ret||op.Mnemonic==Mnemonic.Int3)break;
-                if(op.Mnemonic!=Mnemonic.Lea||!op.IsIPRelativeMemoryOperand)continue;
+            if(fn==IntPtr.Zero){stop="table_end";break;}
+            checkedMethods++;
+            int length=Length(fn);
+            if(length==0){bounded++;continue;}
+            var buf=new byte[length];
+            Marshal.Copy(fn,buf,0,length);
+            foreach(var op in References(buf,(ulong)fn.ToInt64())){
                 IntPtr str=new IntPtr((long)op.IPRelativeMemoryAddress);
                 foreach(string name in names){
                     if(!Contains(str,name.Length+1,false)||Marshal.ReadByte(str,name.Length)!=0)continue;
-                    if(Marshal.PtrToStringAnsi(str,name.Length)==name)found[name]=fn;
+                    if(!found.ContainsKey(name)&&Marshal.PtrToStringAnsi(str,name.Length)==name){
+                        if(op.NextIP-(ulong)fn.ToInt64()>256)lateNames++;
+                        found[name]=fn;
+                    }
                 }
             }
         }
@@ -103,6 +144,7 @@ sealed class GameMod : IDisposable {
             Stage="missing_"+name;
             throw new NotSupportedException();
         }
+        stop="resolved";
         return found;
     }
     void ConnectLocal(){
@@ -115,6 +157,7 @@ sealed class GameMod : IDisposable {
         if(!Path.IsPathRooted(dll)||dll.StartsWith(@"\\")||!File.Exists(dll)||
             !String.Equals(Path.GetFileName(dll),"steamclient64.dll",StringComparison.OrdinalIgnoreCase))throw new FileNotFoundException();
         Stage="load_client";
+        version=FileVersionInfo.GetVersionInfo(dll).FileVersion??"unknown";
         module=LoadLibraryEx(Path.GetFullPath(dll),IntPtr.Zero,0x100|0x800);
         if(module==IntPtr.Zero)throw new InvalidOperationException();
         Stage="client_engine";
@@ -156,7 +199,7 @@ sealed class GameMod : IDisposable {
         string exe=System.Windows.Forms.Application.ExecutablePath;
         string arg="--marker "+key;
         ulong game=Id;
-        Stage="spawn";
+        Stage="spawn";attempted=true;
         if(spawn==null){
             Process.Start(new ProcessStartInfo(exe,arg){UseShellExecute=false}).Dispose();
             SpawnReply=true;
@@ -205,7 +248,8 @@ sealed class GameMod : IDisposable {
         Stage="ready";
     }
     public string Details(){
-        return Stage+"|"+Actual+"|"+ActualApp+"|"+Engine+"|"+SpawnReply;
+        return Stage+"|"+Actual+"|"+ActualApp+"|"+Engine+"|"+(attempted?SpawnReply.ToString():"not_called")+
+            "|"+version.Replace("|","_")+"|"+checkedMethods+"|"+stop+"|"+bounded+"|"+lateNames;
     }
     public void Dispose(){
         if(sent)clear(friends,App);

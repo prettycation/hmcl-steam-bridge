@@ -16,13 +16,14 @@ sealed class Probe : Form {
     readonly Stopwatch age=Stopwatch.StartNew(),elapsed=new Stopwatch();
     readonly string[] titles=new string[3],codes=new string[3];
     readonly bool[] matched=new bool[3],accepted=new bool[3],prefixes=new bool[3];
-    string stage="start",markerGameId="unknown",markerAppId="unknown",engine="",spawnReply="";
+    string stage="start",markerGameId="unknown",markerAppId="unknown",engine="",spawnReply="not_called",clientVersion="",scanStop="";
+    int methodsRead,limitedMethods,lateNames;
     int phase=-1;
     bool done,busy;
     Process worker;
 
     Probe(){
-        Text="Minecraft  |  GameMod · 第三版";
+        Text="Minecraft  |  GameMod · 3.1";
         Font=new Font("Microsoft YaHei UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;ClientSize=new Size(610,435);
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
@@ -70,8 +71,10 @@ sealed class Probe : Form {
             if(task.Result==null)throw new Exception("发布进程意外退出。");
             if(!task.Result.StartsWith("MC3|"))continue;
             string[] fields=task.Result.Split('|');
-            if(fields.Length!=6)throw new IOException();
+            if(fields.Length!=11)throw new IOException();
             stage=fields[1];markerGameId=fields[2];markerAppId=fields[3];engine=fields[4];spawnReply=fields[5];
+            clientVersion=fields[6];methodsRead=int.Parse(fields[7]);scanStop=fields[8];
+            limitedMethods=int.Parse(fields[9]);lateNames=int.Parse(fields[10]);
             if(stage!="ready")throw new Exception("接口或许可检查失败，请保留报告。");
             return stage;
         }
@@ -142,9 +145,9 @@ sealed class Probe : Form {
     void Finish(string result,string error){
         done=true;Stop();title.Visible=extra.Visible=answer.Visible=false;
         info.Text="结果   "+result+"\r\n阶段   "+stage+"\r\n"+error;
-        string file="report-v3-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json";
+        string file="report-v3.1-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json";
         var data=new{result,stage,requestedGameId=GameMod.Id.ToString(),markerGameId,markerAppId,
-            idMatches=markerGameId==GameMod.Id.ToString(),engine,spawnReply,target=GameMod.App,
+            idMatches=markerGameId==GameMod.Id.ToString(),engine,spawnReply,clientVersion,methodsRead,scanStop,limitedMethods,lateNames,target=GameMod.App,
             token=GameMod.Token,field="status",titles,codes,matched,accepted,prefixes,source="manual friend observation"};
         try{
             File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,file),new JavaScriptSerializer().Serialize(data));
@@ -158,7 +161,7 @@ sealed class Probe : Form {
             return Publisher(args[0]=="--test-pipe");
         Application.EnableVisualStyles();
         if(args.Length==1&&args[0]=="--self-test"){
-            if(GameMod.Id!=15299646357117112540UL||GameMod.Token!="#RichStatus")return 1;
+            if(!GameMod.CheckReader()||GameMod.Id!=15299646357117112540UL||GameMod.Token!="#RichStatus")return 1;
             using(var p=new Probe()){
                 try{
                     p.StartWorker(true);p.Publish("MENU 18315");p.Publish("SURVIVAL 78677");

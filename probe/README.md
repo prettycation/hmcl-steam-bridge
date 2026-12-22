@@ -1,11 +1,15 @@
-# Minecraft presence test 3 — GameMod
+# Minecraft presence test 3.1 — GameMod
 
 This is an experimental Windows x64 sender, separate from the HMCL bridge. Only the sender runs it. It works against the installed Steam client and does not require a Steam login in the probe.
 
 1. Close the previous probe and any running games. Keep Steam running and signed in. Use an account with a Destiny 2 license. Testing may show Destiny 2 or record its playtime. Your friend must be able to see your game activity in the expanded desktop friends list.
 2. Extract the new archive into a fresh writable folder. Launch Minecraft.exe directly, outside Steam. Do not use the non-Steam shortcut from tests 1 and 2. Confirm the test only if you accept the above.
 3. In A, ask for the actual game title before sending a status. In B and C, wait 15–45 seconds for each update. Record the actual title and the word and five digits read by your friend. Leave missing codes blank. Check the box for any extra status text.
-4. Retain report-v3-*.json. It records app and game identifiers (as strings for 64-bit IDs), setup stage, API acceptance and manual observations. Close the window to end the test. No credentials, account identifiers or raw friend text are recorded.
+4. Retain report-v3.1-*.json. It records app and game identifiers (as strings for 64-bit IDs), setup stage, API acceptance and manual observations. Close the window to end the test. No credentials, account identifiers or raw friend text are recorded.
+
+## Diagnostics in 3.1
+
+Where available, the Windows x64 runtime function record bounds method reads to the function, up to 4096 bytes. The offline regression test checks a name reference at byte 300 and an earlier return. The report includes the DLL version, number of methods examined in the last interface, lookup stop reason, limited or skipped method count and total names resolved beyond the old byte limit. A missing name does not prove the method was removed. A spawn reply of not_called means the launch stage was never reached.
 
 ## What changed
 
