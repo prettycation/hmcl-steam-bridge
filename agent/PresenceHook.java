@@ -5,7 +5,7 @@ import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
 import java.nio.file.*;
 import java.util.*;
-import jdk.internal.org.objectweb.asm.*;
+import org.objectweb.asm.*;
 
 /** Adds one per-launch agent to HMCL's transient LaunchOptions.Builder. */
 public final class PresenceHook {
@@ -14,10 +14,6 @@ public final class PresenceHook {
     private static final String DESCRIPTOR = "(Lorg/jackhuang/hmcl/java/JavaRuntime;Ljava/nio/file/Path;Ljava/nio/file/Path;Ljava/util/List;Ljava/util/List;Z)L" + BUILDER + ";";
 
     public static void install(Instrumentation vm, Path work, String agent) throws Exception {
-        // Use the ASM already present in the HMCL JVM; no downloaded runtime dependency.
-        vm.redefineModule(Object.class.getModule(), Set.of(),
-                Map.of("jdk.internal.org.objectweb.asm", Set.of(PresenceHook.class.getModule())),
-                Map.of(), Set.of(), Map.of());
         note(work, "presence-hook", "REGISTERED");
         vm.addTransformer(new ClassFileTransformer() {
             @Override public byte[] transform(ClassLoader loader, String name, Class<?> type,
@@ -28,12 +24,12 @@ public final class PresenceHook {
                     ClassReader reader = new ClassReader(bytes);
                     ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
                     boolean[] found = {false};
-                    reader.accept(new ClassVisitor(Opcodes.ASM8, writer) {
+                    reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
                         @Override public MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
                             MethodVisitor next = super.visitMethod(access, method, desc, signature, exceptions);
                             if (!method.equals("getLaunchOptions") || !desc.equals(DESCRIPTOR)) return next;
                             found[0] = true;
-                            return new MethodVisitor(Opcodes.ASM8, next) {
+                            return new MethodVisitor(Opcodes.ASM9, next) {
                                 @Override public void visitCode() {
                                     super.visitCode();
                                     // Copy the transient incoming list (HMCL's LauncherHelper passes

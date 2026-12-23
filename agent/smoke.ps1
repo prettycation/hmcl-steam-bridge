@@ -4,7 +4,7 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 $exe = Join-Path $dir 'HMCL-3.17.3.exe'
 Invoke-WebRequest 'https://github.com/HMCL-dev/HMCL/releases/download/v3.17.3/HMCL-3.17.3.exe' -OutFile $exe
 if ((Get-FileHash $exe).Hash -ne '1e5141a1bf2385a5300d0229747cbd615c6cc76b10baedb4240caac752adb5a0') { throw 'HMCL checksum mismatch' }
-$env:HMCL_JAVA_HOME = $env:JAVA_HOME_21_X64
+$env:HMCL_JAVA_HOME = $env:JAVA_HOME
 $fixture = Join-Path $dir '.minecraft/versions/BridgeFixture'
 New-Item -ItemType Directory -Force $fixture | Out-Null
 '{"id":"BridgeFixture","type":"release","mainClass":"example.Main","libraries":[],"minecraftArguments":"--version BridgeFixture","releaseTime":"2024-01-01T00:00:00Z","time":"2024-01-01T00:00:00Z"}' | Set-Content "$fixture/BridgeFixture.json" -Encoding ascii

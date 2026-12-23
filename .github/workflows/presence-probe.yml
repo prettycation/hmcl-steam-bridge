@@ -52,10 +52,19 @@ jobs:
       - name: Build and test the Steam shortcut bridge
         shell: pwsh
         run: |
-          javac --release 17 -d hmcl-classes agent/Bridge.java
+          $asmUrl = 'https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.9/asm-9.9.jar'
+          Invoke-WebRequest $asmUrl -OutFile asm.jar
+          Invoke-WebRequest "$asmUrl.sha1" -OutFile asm.sha1
+          $expected = (Get-Content asm.sha1 -Raw).Trim()
+          if ((Get-FileHash asm.jar -Algorithm SHA1).Hash -ne $expected) { throw 'ASM checksum mismatch' }
+          javac --release 17 -cp asm.jar -d hmcl-classes agent/Bridge.java agent/PresenceHook.java
           if ($LASTEXITCODE) { throw 'HMCL adapter compilation failed' }
-          javac -source 17 -target 17 --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -d hmcl-classes agent/PresenceHook.java
-          if ($LASTEXITCODE) { throw 'Launch hook compilation failed' }
+          Push-Location hmcl-classes
+          try {
+            jar xf ../asm.jar
+            if ($LASTEXITCODE) { throw 'ASM extraction failed' }
+            Remove-Item module-info.class, META-INF/MANIFEST.MF -ErrorAction SilentlyContinue
+          } finally { Pop-Location }
           jar cfm hmcl-steam-agent.jar agent/MANIFEST.MF -C hmcl-classes .
           if ($LASTEXITCODE) { throw 'HMCL adapter packaging failed' }
           $fixture = Get-ChildItem probe/agent/hook-fixture -Filter *.java -Recurse | ForEach-Object FullName

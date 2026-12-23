@@ -26,9 +26,6 @@ public final class Bridge {
         String presence = System.getenv("HMCL_STEAM_PRESENCE_AGENT");
         if (presence != null) {
             try {
-                vm.redefineModule(Object.class.getModule(), Set.of(),
-                        Map.of("jdk.internal.org.objectweb.asm", Set.of(Bridge.class.getModule())),
-                        Map.of(), Set.of(), Map.of());
                 Class.forName("bridge.PresenceHook").getMethod("install", Instrumentation.class, Path.class, String.class)
                         .invoke(null, vm, Path.of(dir), presence);
             } catch (Throwable e) {
