@@ -38,7 +38,7 @@ public final class PresenceHook {
                                     super.visitTypeInsn(Opcodes.NEW, "java/util/ArrayList");
                                     super.visitInsn(Opcodes.DUP);
                                     super.visitVarInsn(Opcodes.ALOAD, 4);
-                                    super.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/util/ArrayList", "<init>(Ljava/util/Collection;)V", false);
+                                    super.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/util/ArrayList", "<init>", "(Ljava/util/Collection;)V", false);
                                     super.visitInsn(Opcodes.DUP);
                                     super.visitLdcInsn(agent + "=steam:" + work);
                                     super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/ArrayList", "add", "(Ljava/lang/Object;)Z", false);
