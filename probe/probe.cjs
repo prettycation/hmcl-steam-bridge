@@ -14,6 +14,8 @@ const offline = process.argv.includes('--self-test');
 const background = process.argv[2] === 'background';
 const scope = background ? process.env.HMCL_STEAM_PRESENCE_DIR : null;
 const gamePid = background ? Number(process.env.HMCL_STEAM_PRESENCE_PID) : null;
+const handedOff = background && process.env.HMCL_STEAM_LAUNCH_MODE === 'explorer';
+const backgroundSource = handedOff ? 'steam shortcut (detached)' : 'direct bridge';
 function stopped() {
   return background && (!scope || !fs.existsSync(scope) || fs.existsSync(path.join(scope,'stop')));
 }
@@ -191,7 +193,7 @@ async function watch() {
   if (done || busy) return;
   busy=true;
   log.stage='live';
-  log.source=background?'steam shortcut':'java agent';
+  log.source=background?backgroundSource:'java agent';
   log.updates=[];
   if(!c.ownsApp(APP))return finish('LICENSE_NOT_CONFIRMED');
   if(!background) {
@@ -270,7 +272,11 @@ async function main() {
     process.exit(1);
   }
   if(background){
-    log.source='steam shortcut';
+    log.source=backgroundSource;
+    log.launch = {mode: handedOff ? 'explorer' : 'direct',
+      ...(handedOff ? {parent: process.env.HMCL_STEAM_WORKER_PARENT,
+        shortcutPid: Number(process.env.HMCL_STEAM_SHORTCUT_PID),
+        inheritedActivity: process.env.HMCL_STEAM_INHERITED_ACTIVITY} : {})};
     log.stage='background';
     log.gamePid=gamePid;
     collectDiagnostics();

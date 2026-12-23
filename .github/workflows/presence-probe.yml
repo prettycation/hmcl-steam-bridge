@@ -82,6 +82,9 @@ jobs:
       - name: Verify Steam artwork and shortcut icon
         timeout-minutes: 4
         run: ./agent/steam.ps1
+      - name: Verify isolated Explorer handoff
+        timeout-minutes: 3
+        run: ./agent/handoff.ps1
       - name: Exercise actual HMCL launcher
         timeout-minutes: 6
         run: ./agent/smoke.ps1
@@ -137,7 +140,7 @@ jobs:
           sed -i 's/\r$//' SHA256SUMS
           sha256sum -c SHA256SUMS
           unzip -tq "$zip"
-          notes="Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies and the Minecraft Java agent are bundled. Start.cmd signs in once. Exit Steam and run **hmcl-steam.exe add --live --replace-bridge** in the extracted directory, then reopen Steam and launch Minecraft. The bridge injects the agent and starts the sender without a console. Choose password with Steam Guard or mobile QR login if needed. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
+          notes="Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies and the Minecraft Java agent are bundled. Start.cmd signs in once. Exit Steam and run **hmcl-steam.exe add --live --replace-bridge** in the extracted directory, then reopen Steam and launch Minecraft. The shortcut delegates to the Explorer desktop shell and exits; the detached bridge injects the agent and starts the sender without a console. Close the game normally (Steam Stop and Overlay may not work). Choose password with Steam Guard or mobile QR login if needed. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
 
           Close games before testing. This independent experiment may display Destiny 2 or affect playtime. A friend only needs to observe the desktop friends list. Test menu, world, mode and difficulty changes. The real Minecraft client and friend display still require manual verification.
 
