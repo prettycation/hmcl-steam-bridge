@@ -7,10 +7,16 @@ const {spawn}=require('node:child_process');
 const live=require('../live.cjs');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function main(){
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'presence-fixture-'));
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'presence fixture '));
+ const scope=path.join(root,'scope');fs.mkdirSync(scope);
  const control=path.join(root,'control');
  fs.writeFileSync(control,'MENU');
- const child=spawn('java',['-javaagent:minecraft-presence-agent.jar','-cp','fixture-classes','net.minecraft.client.Minecraft',control],{env:{...process.env,LOCALAPPDATA:root},stdio:'inherit'});
+ const env={...process.env,LOCALAPPDATA:root,HMCL_STEAM_PRESENCE_DIR:scope,JAVA_TOOL_OPTIONS:'"-javaagent:'+path.resolve('minecraft-presence-agent.jar')+'"'};
+ const otherControl=path.join(root,'other');
+ fs.writeFileSync(otherControl,'MENU');
+ const other=spawn('java',['-cp','fixture-classes','net.minecraft.client.Minecraft',otherControl],{env,stdio:'inherit'});
+ const otherExit=new Promise((resolve,reject)=>{other.once('error',reject);other.once('exit',resolve)});
+ const child=spawn('java',['-Dminecraft.launcher.brand=HMCL','-cp','fixture-classes','net.minecraft.client.Minecraft',control],{env,stdio:'inherit'});
  let exited=false;
  const exit=new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code)=>{exited=true;resolve(code)})});
  try{
@@ -18,7 +24,7 @@ async function main(){
    const end=Date.now()+15000;
    while(Date.now()<end){
     assert(!exited,'Fixture exited early');
-    const rows=live.list(root);
+    const rows=live.list(root,Date.now(),scope);
     if(rows.length===1&&live.status(rows[0])===expected) return rows[0];
     await pause(200);
    }
@@ -33,12 +39,16 @@ async function main(){
   await wait('Main Menu');
   fs.writeFileSync(control,'STOP');
   assert.equal(await exit,0);
+  assert.deepEqual(live.list(root,Date.now(),scope),[]);
   assert.deepEqual(live.list(root),[]);
+  fs.writeFileSync(otherControl,'STOP');
+  assert.equal(await otherExit,0);
   const old='1|00000000-0000-0000-0000-000000000000|'+(Date.now()-60000)+'|1.21.1|MENU|-|-|-';
   assert.equal(live.parse(old),null);
   console.log('JAVA AGENT LIVE PASS');
  }finally{
   if(!exited){child.kill();await exit.catch(()=>{})}
+  if(other.exitCode===null){other.kill();await otherExit.catch(()=>{})}
   fs.rmSync(root,{recursive:true,force:true});
  }
 }

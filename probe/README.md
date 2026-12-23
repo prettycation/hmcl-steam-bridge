@@ -1,34 +1,35 @@
 # Minecraft Presence Test
 
-Download **Minecraft-Presence-Test-win64.zip** from the fixed test release. Extract the complete archive to a writable directory. Run **Start.cmd** on Windows with Node.js 20+ on PATH. Production dependencies and the Java agent are included. No npm command is needed.
+Download **Minecraft-Presence-Test-win64.zip** from the fixed test release. Extract the entire archive to a writable directory on Windows and keep its location stable. Node.js 20+ must be available on PATH. All npm dependencies and both Java agents are bundled.
 
-## Live Minecraft presence
+## Play from Steam
 
-1. Close other games and old probes. Your Steam desktop client may remain signed in.
-2. Run Start.cmd, accept the test and log in to Steam or reuse the saved session.
-3. Copy the JVM argument printed by the probe into your Minecraft instance's additional Java / JVM arguments in HMCL. For example:
+1. Close Minecraft, HMCL and old presence probes. Remove any manually added `-javaagent` argument from earlier tests.
+2. If you have not already signed in to the probe, run **Start.cmd** to sign in with password or QR and Steam Guard. This independent session may display Destiny 2, affect its playtime or interrupt other sessions. A Destiny 2 license is required.
+3. Exit Steam completely, then run the following in the extracted directory using PowerShell:
 
-   `"-javaagent:D:\Games\Presence Test\minecraft-presence-agent.jar"`
+   ```powershell
+   .\hmcl-steam.exe add --live --replace-bridge
+   ```
 
-   Use the actual absolute path. Add the argument to the **game's JVM options**, outside the program arguments and launcher JVM options. No Fabric mod is required.
-4. Launch the instance from HMCL. Ask a friend to check the desktop friends list as you enter and leave a world, change game mode, change difficulty, and join a server. Stop the probe or close the game to clear the activity.
+   This explicitly retargets an existing Minecraft shortcut owned by hmcl-steam-bridge to the test package, preserving its Steam shortcut ID and metadata. It refuses unrelated shortcuts. To select a specific instance add `--id "Instance name"`. To override detection add `--hmcl "D:\Games\HMCL.exe"`. A backup is saved when the shortcut is changed.
+4. Reopen Steam, click Play on Minecraft, and choose an instance if prompted. No manual game JVM arguments are needed. The bridge injects the presence agent through the launched HMCL process environment and starts the sender in a hidden window when it recognizes the game process. Normal HMCL launches and saved instance settings are unaffected.
+5. Ask a friend to check your desktop friends list as you enter and leave worlds, change game mode and difficulty, and join a multiplayer server. Share the generated `report-*.json` with the observed result. Closing Minecraft stops the sender.
 
-The agent samples actual client state on the Minecraft thread approximately once a second and publishes a small heartbeat in `%LOCALAPPDATA%\HMCL-Steam-Bridge\PresenceProbe\live`. The sender publishes only changed status (with periodic refresh) using the previously verified App method, Destiny 2 AppID 1085660 and Minecraft game_extra_info. No player name, server address, world name or Minecraft credentials are collected. It stops on stale heartbeat, multiple active agent sessions or conflicting Steam activity. Steam may delay display updates.
+If the report says `LOGIN_REQUIRED` or cached authentication failed, run Start.cmd again. The game may still launch when presence fails. `OTHER_SESSION_PLAYING` means Steam rejected concurrent play; the test does not force a takeover. The interaction between the Steam shortcut and the independent Steam session needs real testing.
 
-Expected states include Main Menu, Singleplayer, Multiplayer, Survival, Creative, Adventure, Spectator, difficulty, dimension and game version when available. Unavailable fields are omitted. The agent targets Java 17+ and includes Mojang client mappings for stable 1.20 and 1.21 releases, plus named, Fabric intermediary and Forge SRG member lookups. Real-game compatibility across versions and loaders is still experimental. Only the synthetic Java client fixture has been tested in CI.
+To revert the shortcut to an installed stable bridge, exit Steam and edit its target and start directory to the stable `hmcl-steam-gui.exe`, or restore the saved shortcuts.vdf backup if no other shortcuts have changed since. Reopen Steam. No changes are made to your Scoop installation.
 
-## Sign in
-
-Choose account/password or QR login and follow Steam Guard. Only approve requests you initiated. The independent session may display Destiny 2, affect its playtime or interrupt other sessions. A Destiny 2 license is required.
-
-The refresh token is encrypted using Windows DPAPI for the current Windows user in `%LOCALAPPDATA%\HMCL-Steam-Bridge\PresenceProbe\session.dpapi`. Passwords and Guard codes are not stored. Processes running as the same Windows user can decrypt the token.
+## Other commands
 
 | Command | Purpose |
 | --- | --- |
-| `node probe.cjs` | Live Minecraft presence |
-| `node probe.cjs login` | Sign in only |
-| `node probe.cjs logout` | Delete the local login cache (does not revoke remote sessions) |
-| `node probe.cjs test` | Previous manual GameMod/App experiment |
+| `node probe.cjs login` | Sign in only and encrypt the session |
+| `node probe.cjs logout` | Delete the local cache without revoking remote sessions |
+| `node probe.cjs live` | Previous manual agent test |
+| `node probe.cjs test` | Previous manual GameMod/App trial |
 | `node probe.cjs --self-test` | Offline protocol check |
 
-Share the generated `report-*.json` after the live test, along with what your friend actually observed. Ctrl+C requests cleanup. Remove the JVM argument when you no longer need the agent.
+The refresh token is protected by Windows DPAPI for the current Windows user. Passwords and Guard codes are never persisted. Only approve login requests you initiated. Never share credentials, tokens or QR codes.
+
+The Java agent samples the Minecraft client approximately once a second. States include menu, singleplayer/multiplayer, game mode, difficulty, dimension and version when available. It omits unavailable information. The sender consumes only the recognized game's scoped heartbeat. The agent targets Java 17+ with stable 1.20/1.21 Mojang mappings and experimental named, Fabric intermediary and Forge SRG lookups. Older Java is ignored without loading the sampler. No mod is required. Real client/version compatibility remains experimental.

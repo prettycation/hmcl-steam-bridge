@@ -21,7 +21,13 @@ impl Session {
             .env("HMCL_STEAM_MODE",if self.list {"list"} else {"play"})
             .env_remove("HMCL_STEAM_ID");
         if let Some(id) = &self.id { cmd.env("HMCL_STEAM_ID",id); }
+        if !self.list { crate::presence::configure(cmd, self.dir.path())?; }
         Ok(())
+    }
+
+    pub fn start_sender(&self, pid: u32) -> Result<Option<crate::presence::Sender>> {
+        if self.list { return Ok(None); }
+        crate::presence::Sender::start(self.dir.path(), pid)
     }
 
     pub fn requested(&self) -> Option<String> {

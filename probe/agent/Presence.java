@@ -29,8 +29,10 @@ public final class Presence {
         try {
             String root = System.getenv("LOCALAPPDATA");
             if (root == null) return;
-            Path dir = Path.of(root, "HMCL-Steam-Bridge", "PresenceProbe", "live");
-            Files.createDirectories(dir);
+            String scope = System.getenv("HMCL_STEAM_PRESENCE_DIR");
+            Path dir = scope == null ? Path.of(root, "HMCL-Steam-Bridge", "PresenceProbe", "live") : Path.of(scope);
+            if (scope == null) Files.createDirectories(dir);
+            else if (!Files.isDirectory(dir)) return;
             file = dir.resolve(PID + ".state");
             Path dest = file;
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -45,6 +47,7 @@ public final class Presence {
             Client client = null;
             // Never guess an obfuscated mapping from the launcher's instance name.
             while (client == null) {
+                if (!Files.isDirectory(dir) || Files.exists(dir.resolve("stop"))) return;
                 for (Class<?> c : vm.getAllLoadedClasses()) {
                     if (!names.contains(c.getName())) continue;
                     String version = version(c);
@@ -69,6 +72,7 @@ public final class Presence {
             Client selected = client;
             FutureTask<String> pending = null;
             while (true) {
+                if (!Files.isDirectory(dir) || Files.exists(dir.resolve("stop"))) return;
                 if (pending == null) {
                     pending = new FutureTask<>(selected::sample);
                     ((Executor) selected.instance()).execute(pending);

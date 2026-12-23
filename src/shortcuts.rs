@@ -16,6 +16,7 @@ struct Entry {
     exe: Vec<u8>,
     exe_range: Option<std::ops::Range<usize>>,
     options: Option<std::ops::Range<usize>>,
+    start_dir: Option<std::ops::Range<usize>>,
     id: Option<u32>,
 }
 
@@ -45,6 +46,11 @@ fn scan(input: &mut &[u8], depth: usize, next: &mut u32, entries: &mut Vec<Entry
                     }
                     entry.exe = s;
                 }
+                else if key.eq_ignore_ascii_case(b"StartDir") {
+                    if entry.start_dir.replace(start..start+s.len()).is_some() {
+                        return Err("Ambiguous start directory".into());
+                    }
+                }
                 else if key.eq_ignore_ascii_case(b"LaunchOptions") {
                     if entry.options.replace(start..start+s.len()).is_some() {
                         return Err("Ambiguous launch options".into());
@@ -71,7 +77,12 @@ fn append(old: &[u8], exe: &str, dir: &str, options: &str) -> Result<Vec<u8>> {
     Ok(update(old, exe, exe, dir, options)?.0)
 }
 
+#[cfg(test)]
 fn update(old: &[u8], exe: &str, legacy: &str, dir: &str, options: &str) -> Result<(Vec<u8>, u32)> {
+    update_with_migration(old, exe, legacy, dir, options, false)
+}
+
+fn update_with_migration(old: &[u8], exe: &str, legacy: &str, dir: &str, options: &str, replace_bridge: bool) -> Result<(Vec<u8>, u32)> {
     let legacy = format!("\"{legacy}\"");
     let exe = format!("\"{exe}\"");
     let id = crc32fast::hash(format!("{exe}Minecraft").as_bytes()) | 0x80000000;
@@ -83,21 +94,29 @@ fn update(old: &[u8], exe: &str, legacy: &str, dir: &str, options: &str) -> Resu
     // Only edit our executable and launch options, preserving Steam metadata byte for byte.
     let mut target = None;
     for e in entries {
-        let ours = (e.exe.eq_ignore_ascii_case(exe.as_bytes()) || e.exe.eq_ignore_ascii_case(legacy.as_bytes())) && e.options.as_ref()
+        let known_bridge = std::str::from_utf8(&e.exe).ok()
+            .and_then(|s| s.strip_prefix('"')?.strip_suffix('"'))
+            .and_then(|s| Path::new(s).file_name())
+            .is_some_and(|s| s.eq_ignore_ascii_case("hmcl-steam.exe") || s.eq_ignore_ascii_case("hmcl-steam-gui.exe"));
+        let migrate = replace_bridge && known_bridge && e.name.eq_ignore_ascii_case(b"Minecraft");
+        let ours = (migrate || e.exe.eq_ignore_ascii_case(exe.as_bytes()) || e.exe.eq_ignore_ascii_case(legacy.as_bytes())) && e.options.as_ref()
             .is_some_and(|r| {
                 let opt = &old[r.clone()];
                 opt == b"menu" || opt == b"live" || opt.starts_with(b"live --id ") || opt.starts_with(b"live --hmcl ") || opt.starts_with(b"play \"") || opt.starts_with(b"launch \"")
             });
         if ours {
             if target.is_some() { return Err("Multiple hmcl-steam shortcuts found".into()); }
-            target = Some((e.exe_range.unwrap(), e.options.unwrap(), e.id.unwrap_or(id)));
+            if migrate && e.start_dir.is_none() { return Err("Missing shortcut start directory".into()); }
+            target = Some((e.exe_range.unwrap(), e.options.unwrap(), if migrate {e.start_dir} else {None}, e.id.unwrap_or(id)));
         } else if e.id == Some(id) || e.name.eq_ignore_ascii_case(b"Minecraft") {
             return Err("Minecraft already exists in Steam. No changes made.".into());
         }
     }
-    if let Some((path, args, existing_id)) = target {
+    if let Some((path, args, start_dir, existing_id)) = target {
         let mut data = old.to_vec();
-        let mut edits = [(path, exe.as_str()), (args, options)];
+        let new_dir = format!("\"{dir}\"");
+        let mut edits = vec![(path, exe.as_str()), (args, options)];
+        if let Some(range) = start_dir { edits.push((range, new_dir.as_str())); }
         edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
         for (range, value) in edits { data.splice(range, value.bytes()); }
         return Ok((data, existing_id));
@@ -141,7 +160,7 @@ fn offline() -> Result<()> {
     Ok(())
 }
 
-pub fn install(dir: &Path, options: &str) -> Result<()> {
+pub fn install(dir: &Path, options: &str, replace_bridge: bool) -> Result<()> {
     offline()?;
     let file = dir.join("shortcuts.vdf");
     if !dir.is_dir() || file.is_symlink() { return Err("Invalid Steam config directory or symlink".into()); }
@@ -150,10 +169,10 @@ pub fn install(dir: &Path, options: &str) -> Result<()> {
     let cli = stable_exe(std::env::current_exe()?);
     let exe = cli.with_file_name("hmcl-steam-gui.exe");
     if !exe.is_file() { return Err("Keep hmcl-steam-gui.exe beside hmcl-steam.exe.".into()); }
-    let (data, id) = update(&old,exe.to_str().ok_or("Invalid executable path")?,
+    let (data, id) = update_with_migration(&old,exe.to_str().ok_or("Invalid executable path")?,
         cli.to_str().ok_or("Invalid CLI path")?,
         exe.parent().unwrap().to_str().ok_or("Invalid directory")?,
-        options)?;
+        options, replace_bridge)?;
     save(dir, &file, existing, &old, &data)?;
     if std::env::var_os("HMCL_STEAM_NO_ART").is_none() {
         if let Err(e) = artwork(dir, id) {
@@ -232,4 +251,18 @@ fn migrate_console_target_without_changing_appid() {
     assert_eq!(grid, id);
     assert!(String::from_utf8_lossy(&new).contains("hidden-gui.exe"));
     assert_eq!(update(&new,"hidden-gui.exe","cli.exe","dir","live --id \"A\"").unwrap(), (new, id));
+}
+
+
+#[test]
+fn explicitly_retarget_existing_bridge() {
+    let (old,id) = update(EMPTY, r"C:\Old\hmcl-steam-gui.exe", "unused", r"C:\Old", "live").unwrap();
+    let (new,new_id) = update_with_migration(&old, r"D:\Test\hmcl-steam-gui.exe", "unused", r"D:\Test", "live", true).unwrap();
+    assert_eq!(id,new_id);
+    let text = String::from_utf8_lossy(&new);
+    assert!(text.contains(r"D:\Test\hmcl-steam-gui.exe"));
+    assert!(text.contains(r#""D:\Test""#));
+    assert!(update_with_migration(&old, r"D:\Test\hmcl-steam-gui.exe", "unused", r"D:\Test", "live", false).is_err());
+    let other = update(EMPTY, r"C:\Other\launcher.exe", "unused", r"C:\Other", "live").unwrap().0;
+    assert!(update_with_migration(&other, r"D:\Test\hmcl-steam-gui.exe", "unused", r"D:\Test", "live", true).is_err());
 }

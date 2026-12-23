@@ -11,6 +11,7 @@ New-Item -ItemType Directory -Force $fixture | Out-Null
 $cli = Join-Path $dir 'hmcl-steam.exe'
 Copy-Item target/release/hmcl-steam.exe $cli
 Copy-Item hmcl-steam-agent.jar $dir
+if (Test-Path probe/minecraft-presence-agent.jar) { Copy-Item probe/minecraft-presence-agent.jar $dir }
 Remove-Item Env:HMCL_STEAM_HMCL -ErrorAction SilentlyContinue
 if (!((& $cli detect) -match 'HMCL: .*HMCL-3\.17\.3\.exe')) { throw 'Detection failed' }
 $items = @(& $cli live-list)

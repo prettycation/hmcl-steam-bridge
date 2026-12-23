@@ -1,4 +1,5 @@
 mod profiles;
+mod presence;
 mod live;
 mod instances;
 mod window;
@@ -11,7 +12,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str = "hmcl-steam [launch|detect|doctor] [HMCL.exe]
 hmcl-steam live [--hmcl <HMCL.exe>] [--id <instance>]
 hmcl-steam live-list [--hmcl <HMCL.exe>]
-hmcl-steam add [account] --live [--hmcl <HMCL.exe>] [--id <instance>]
+hmcl-steam add [account] --live [--replace-bridge] [--hmcl <HMCL.exe>] [--id <instance>]
 hmcl-steam folder | list [<.minecraft>] | menu | play <instance>
 hmcl-steam add [account] --menu | --instance <instance>
 hmcl-steam add [account] [HMCL.exe]
@@ -134,6 +135,14 @@ fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
                 if let Some(p) = sys.process(id).filter(|p| game(p.cmd()) || window::has_game(id.as_u32())) {
                     let started = p.start_time();
                     println!("Tracking Minecraft PID {id}");
+                    // Scope the sender to this game PID and launch directory. Never
+                    // let Steam presence failures prevent Minecraft from running.
+                    let _sender = session.and_then(|s| {
+                        match s.start_sender(id.as_u32()) {
+                            Ok(sender) => sender,
+                            Err(e) => { eprintln!("Presence sender unavailable: {e}"); None }
+                        }
+                    });
                     loop {
                         sleep(Duration::from_secs(1));
                         sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]),true,basic);
@@ -190,8 +199,9 @@ fn add(args: &[String]) -> Result<()> {
         [first, rest @ ..] if first.bytes().all(|b| b.is_ascii_digit()) => (Some(first.parse::<u32>()?), rest),
         _ => (None, args),
     };
+    let replace_bridge = matches!(rest, [flag, replace, ..] if flag == "--live" && replace == "--replace-bridge");
     let options = match rest {
-        [flag, tail @ ..] if flag == "--live" => live::shortcut_options(tail)?,
+        [flag, tail @ ..] if flag == "--live" => live::shortcut_options(if replace_bridge { &tail[1..] } else { tail })?,
         [flag] if flag == "--menu" => "menu".to_string(),
         [flag, name] if flag == "--instance" => instances::options(name)?,
         [] | [_] if !rest.first().is_some_and(|s| s.starts_with("--")) => {
@@ -207,7 +217,7 @@ fn add(args: &[String]) -> Result<()> {
     })?
         else { return Ok(()) };
     let dir = root.join("userdata").join(id.to_string()).join("config");
-    shortcuts::install(&dir, &options)?;
+    shortcuts::install(&dir, &options, replace_bridge)?;
     println!("Minecraft shortcut saved for Steam account {id}.");
     Ok(())
 }

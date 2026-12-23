@@ -24,8 +24,8 @@ function parse(text, now=Date.now()) {
 function status(s) {
  return [labels[s.kind],labels[s.mode],labels[s.difficulty],labels[s.dimension],s.version==='unknown'?null:s.version].filter(Boolean).join(' | ');
 }
-function list(root=process.env.LOCALAPPDATA, now=Date.now()) {
- const dir=path.join(root,'HMCL-Steam-Bridge','PresenceProbe','live');
+function list(root=process.env.LOCALAPPDATA, now=Date.now(), scope=null) {
+ const dir=scope || path.join(root,'HMCL-Steam-Bridge','PresenceProbe','live');
  let names;
  try{names=fs.readdirSync(dir)}catch(e){if(e.code==='ENOENT') return [];throw e}
  return names.filter(n=>/^\d+\.state$/.test(n)).flatMap(name=>{

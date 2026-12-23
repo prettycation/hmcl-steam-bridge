@@ -2,7 +2,7 @@ name: Independent Steam presence probe
 on:
   push:
     branches: [test/steam-rich-presence]
-    paths: ['probe/**', '.github/workflows/presence-probe.yml']
+    paths: ['probe/**', 'src/**', 'agent/**', 'Cargo.toml', '.github/workflows/presence-probe.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   bundle:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +32,8 @@ jobs:
         run: |
           javac --release 17 -d classes agent/Presence.java
           if ($LASTEXITCODE) { throw 'Agent compilation failed' }
+          javac --release 8 -d classes agent/Bootstrap.java
+          if ($LASTEXITCODE) { throw 'Bootstrap compilation failed' }
           python agent/mappings.py
           if ($LASTEXITCODE) { throw 'Mapping generation failed' }
           jar cfm minecraft-presence-agent.jar agent/MANIFEST.MF -C classes .
@@ -40,6 +42,20 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture compilation failed' }
           node agent/verify-live.cjs
           if ($LASTEXITCODE) { throw 'Agent integration check failed' }
+      - name: Build and test the Steam shortcut bridge
+        shell: pwsh
+        run: |
+          javac --release 17 -d hmcl-classes agent/Bridge.java
+          if ($LASTEXITCODE) { throw 'HMCL adapter compilation failed' }
+          jar cfm hmcl-steam-agent.jar agent/MANIFEST.MF -C hmcl-classes .
+          if ($LASTEXITCODE) { throw 'HMCL adapter packaging failed' }
+          cargo test --all-targets
+          if ($LASTEXITCODE) { throw 'Bridge tests failed' }
+          cargo build --release --locked
+          if ($LASTEXITCODE) { throw 'Bridge build failed' }
+      - name: Exercise actual HMCL launcher
+        timeout-minutes: 6
+        run: ./agent/smoke.ps1
       - name: Package runtime files and test the extracted archive
         shell: pwsh
         run: |
@@ -48,6 +64,7 @@ jobs:
           foreach ($item in 'Start.cmd','README.md','probe.cjs','live.cjs','minecraft-presence-agent.jar','auth.cjs','package.json','package-lock.json','node_modules') {
             Move-Item "probe/$item" dist/
           }
+          Copy-Item target/release/hmcl-steam.exe,target/release/hmcl-steam-gui.exe,hmcl-steam-agent.jar dist/
           python -c "import shutil; shutil.make_archive('Minecraft-Presence-Test-win64','zip','dist')"
           if ($LASTEXITCODE) { throw 'Packaging failed' }
           $folder = Join-Path $env:RUNNER_TEMP 'extracted'
@@ -91,7 +108,7 @@ jobs:
           sed -i 's/\r$//' SHA256SUMS
           sha256sum -c SHA256SUMS
           unzip -tq "$zip"
-          notes="Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies and the Minecraft Java agent are bundled. Start.cmd logs in and waits for game state. Add the printed -javaagent JVM argument to your HMCL instance and launch it. Choose password with Steam Guard or mobile QR login. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
+          notes="Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies and the Minecraft Java agent are bundled. Start.cmd signs in once. Exit Steam and run **hmcl-steam.exe add --live --replace-bridge** in the extracted directory, then reopen Steam and launch Minecraft. The bridge injects the agent and starts the sender without a console. Choose password with Steam Guard or mobile QR login if needed. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
 
           Close games before testing. This independent experiment may display Destiny 2 or affect playtime. A friend only needs to observe the desktop friends list. Test menu, world, mode and difficulty changes. The real Minecraft client and friend display still require manual verification.
 

@@ -11,8 +11,14 @@ const APP = 1085660,
   MOD = '15299646357117112540';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const offline = process.argv.includes('--self-test');
+const background = process.argv[2] === 'background';
+const scope = background ? process.env.HMCL_STEAM_PRESENCE_DIR : null;
+const gamePid = background ? Number(process.env.HMCL_STEAM_PRESENCE_PID) : null;
+function stopped() {
+  return background && (!scope || !fs.existsSync(scope) || fs.existsSync(path.join(scope,'stop')));
+}
 const gap = offline ? 0 : 20000;
-const out = path.join(__dirname, 'report-' + Date.now() + '.json');
+const out = path.join(__dirname, 'report-' + Date.now() + '-' + process.pid + '.json');
 const log = {
   source: 'manual friend observation',
   target: APP,
@@ -171,16 +177,18 @@ async function watch() {
   if (done || busy) return;
   busy=true;
   log.stage='live';
-  log.source='java agent';
+  log.source=background?'steam shortcut':'java agent';
   log.updates=[];
   if(!c.ownsApp(APP))return finish('LICENSE_NOT_CONFIRMED');
+  if(!background) {
   console.log('等待 Minecraft Java Agent。请在 HMCL 实例的 JVM 参数中添加以下参数（只需设置一次）：');
   console.log('"-javaagent:'+path.join(__dirname,'minecraft-presence-agent.jar')+'"');
   console.log('启动对应实例。Ctrl+C 可结束测试。');
+  }
   const deadline=Date.now()+600000;
   let session=null,last=null,lastSent=0;
   while(!done){
-    const entries=live.list();
+    const entries=live.list(undefined, Date.now(), scope).filter(s=>!background || s.pid===gamePid);
     if(entries.length>1)return finish('MULTIPLE_GAME_SESSIONS');
     const sample=entries[0];
     if(!sample){
@@ -240,12 +248,18 @@ async function main() {
     return;
   }
   if (
-    !['login', 'test', 'live'].includes(command) ||
-    !process.stdin.isTTY ||
-    !process.stdout.isTTY
+    !['login', 'test', 'live', 'background'].includes(command) ||
+    (!background && (!process.stdin.isTTY || !process.stdout.isTTY))
   ) {
     console.error('Run in a Windows terminal: node probe.cjs [live|test|login|logout]');
     process.exit(1);
+  }
+  if(background){
+    log.source='steam shortcut';
+    log.stage='background';
+    log.gamePid=gamePid;
+    if(!scope || !path.isAbsolute(scope) || !Number.isSafeInteger(gamePid) || gamePid<=0 || stopped())return finish('INVALID_SESSION');
+    setInterval(()=>{if(stopped())finish('GAME_EXITED')},500);
   }
   let token;
   try {
@@ -260,7 +274,8 @@ async function main() {
     if ((await ask('接受并开始？输入 YES：')).trim() !== 'YES')
       return process.exit(0);
   }
-  if (token) {
+  if(background && !token)return finish('LOGIN_REQUIRED');
+  if (token && !background) {
     const choice = (
       await ask('回车复用已保存的登录，输入 1 切换账号，0 退出：')
     ).trim();
@@ -302,13 +317,14 @@ async function main() {
     log.stage = 'ownership';
     c.setPersona(SteamUser.EPersonaState.Online);
   });
-  if (command === 'test' || command === 'live') {
+  if (command === 'test' || command === 'live' || background) {
     c.on('playingState', (blocked, app) => {
       if (round) round.events.push({ blocked, app });
+      if(background){ log.events ??= []; log.events.push({blocked,app}); }
       if (blocked) finish('OTHER_SESSION_PLAYING');
     });
     c.once('ownershipCached', () => {
-      if(command === 'live'){clearTimeout(loginTimer);watch().catch(error)}
+      if(command === 'live' || background){clearTimeout(loginTimer);watch().catch(error)}
       else test().catch(error);
     });
   }
