@@ -22,12 +22,30 @@ jobs:
       - name: Install locked production dependencies on the runner
         working-directory: probe
         run: npm ci --omit=dev --ignore-scripts --no-fund --no-audit
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build and test the Minecraft agent
+        working-directory: probe
+        shell: pwsh
+        run: |
+          javac --release 17 -d classes agent/Presence.java
+          if ($LASTEXITCODE) { throw 'Agent compilation failed' }
+          python agent/mappings.py
+          if ($LASTEXITCODE) { throw 'Mapping generation failed' }
+          jar cfm minecraft-presence-agent.jar agent/MANIFEST.MF -C classes .
+          if ($LASTEXITCODE) { throw 'Agent packaging failed' }
+          javac --release 17 -d fixture-classes agent/fixture/net/minecraft/client/Minecraft.java
+          if ($LASTEXITCODE) { throw 'Fixture compilation failed' }
+          node agent/verify-live.cjs
+          if ($LASTEXITCODE) { throw 'Agent integration check failed' }
       - name: Package runtime files and test the extracted archive
         shell: pwsh
         run: |
           $zip = 'Minecraft-Presence-Test-win64.zip'
           New-Item -ItemType Directory dist
-          foreach ($item in 'Start.cmd','README.md','probe.cjs','auth.cjs','package.json','package-lock.json','node_modules') {
+          foreach ($item in 'Start.cmd','README.md','probe.cjs','live.cjs','minecraft-presence-agent.jar','auth.cjs','package.json','package-lock.json','node_modules') {
             Move-Item "probe/$item" dist/
           }
           python -c "import shutil; shutil.make_archive('Minecraft-Presence-Test-win64','zip','dist')"
@@ -73,9 +91,9 @@ jobs:
           sed -i 's/\r$//' SHA256SUMS
           sha256sum -c SHA256SUMS
           unzip -tq "$zip"
-          notes="Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies are bundled. Choose password with Steam Guard or mobile QR login. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
+          notes="Download **$zip**, extract it and run **Start.cmd** on Windows with Node.js 20+. Production dependencies and the Minecraft Java agent are bundled. Start.cmd logs in and waits for game state. Add the printed -javaagent JVM argument to your HMCL instance and launch it. Choose password with Steam Guard or mobile QR login. Windows DPAPI protects your refresh token. Run **node probe.cjs logout** to clear the local cache.
 
-          Close games before testing. This independent experiment may display Destiny 2 or affect playtime. A friend only needs to observe the desktop friends list. Live results are pending.
+          Close games before testing. This independent experiment may display Destiny 2 or affect playtime. A friend only needs to observe the desktop friends list. Test menu, world, mode and difficulty changes. The real Minecraft client and friend display still require manual verification.
 
           [Source for this build](https://github.com/$GH_REPO/tree/$GITHUB_SHA/probe). The automatic source archives refer to the original tag."
           if [ -z "$releases" ]; then

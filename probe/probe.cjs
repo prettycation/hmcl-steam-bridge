@@ -6,6 +6,7 @@ const { randomInt } = require('node:crypto');
 const fs = require('node:fs');
 const readline = require('node:readline/promises');
 const path = require('node:path');
+const live = require('./live.cjs');
 const APP = 1085660,
   MOD = '15299646357117112540';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -166,6 +167,51 @@ async function test() {
     );
   }
 }
+async function watch() {
+  if (done || busy) return;
+  busy=true;
+  log.stage='live';
+  log.source='java agent';
+  log.updates=[];
+  if(!c.ownsApp(APP))return finish('LICENSE_NOT_CONFIRMED');
+  console.log('等待 Minecraft Java Agent。请在 HMCL 实例的 JVM 参数中添加以下参数（只需设置一次）：');
+  console.log('"-javaagent:'+path.join(__dirname,'minecraft-presence-agent.jar')+'"');
+  console.log('启动对应实例。Ctrl+C 可结束测试。');
+  const deadline=Date.now()+600000;
+  let session=null,last=null,lastSent=0;
+  while(!done){
+    const entries=live.list();
+    if(entries.length>1)return finish('MULTIPLE_GAME_SESSIONS');
+    const sample=entries[0];
+    if(!sample){
+      if(session)return finish('GAME_EXITED_OR_UNRESPONSIVE');
+      if(Date.now()>deadline)return finish('AGENT_NOT_FOUND');
+    }else{
+      if(!session){
+        session=sample.session;
+        if(c.playingState?.blocked)return finish('OTHER_SESSION_PLAYING');
+        active=true;
+        sendActivity(String(APP));
+        await pause(2000);
+        if(done)return;
+      }
+      if(sample.session!==session)return finish('GAME_SESSION_CHANGED');
+      const value=live.status(sample);
+      if(value!==last || Date.now()-lastSent>=45000){
+        sendStatus(value);
+        lastSent=Date.now();
+        if(value!==last){
+          console.log(value);
+          log.updates.push({at:new Date().toISOString(),status:value});
+          if(log.updates.length>500)log.updates.shift();
+          save();
+          last=value;
+        }
+      }
+    }
+    await pause(1000);
+  }
+}
 const abort = new AbortController();
 async function ask(prompt, secret = false, signal = abort.signal) {
   if (signal.aborted) throw Error('Cancelled');
@@ -186,7 +232,7 @@ async function main() {
     process.exit(1);
   }
   const store = cache();
-  const command = process.argv[2] || 'test';
+  const command = process.argv[2] || 'live';
   if (command === 'logout') {
     store.remove();
     console.log('本地登录缓存已清除。');
@@ -194,11 +240,11 @@ async function main() {
     return;
   }
   if (
-    !['login', 'test'].includes(command) ||
+    !['login', 'test', 'live'].includes(command) ||
     !process.stdin.isTTY ||
     !process.stdout.isTTY
   ) {
-    console.error('Run in a Windows terminal: node probe.cjs [login|logout]');
+    console.error('Run in a Windows terminal: node probe.cjs [live|test|login|logout]');
     process.exit(1);
   }
   let token;
@@ -207,7 +253,7 @@ async function main() {
   } catch {
     console.warn('无法解密缓存，请重新登录。');
   }
-  if (command === 'test') {
+  if (command === 'test' || command === 'live') {
     console.log(
       '关闭游戏和旧探针。Steam 可以保持登录。独立会话可能显示 Destiny 2、累计时长或影响其他会话。',
     );
@@ -226,7 +272,7 @@ async function main() {
     ? null
     : (await ask('1 账号密码  2 扫码登录  0 退出：')).trim();
   if (!cached && !['1', '2'].includes(method)) return process.exit(0);
-  setTimeout(() => finish('TIMEOUT'), 600000);
+  const loginTimer = setTimeout(() => finish('TIMEOUT'), 600000);
   let saved = cached ? token : null;
   function persist(value) {
     if (done || saved === value) return;
@@ -256,12 +302,15 @@ async function main() {
     log.stage = 'ownership';
     c.setPersona(SteamUser.EPersonaState.Online);
   });
-  if (command === 'test') {
+  if (command === 'test' || command === 'live') {
     c.on('playingState', (blocked, app) => {
       if (round) round.events.push({ blocked, app });
       if (blocked) finish('OTHER_SESSION_PLAYING');
     });
-    c.once('ownershipCached', () => test().catch(error));
+    c.once('ownershipCached', () => {
+      if(command === 'live'){clearTimeout(loginTimer);watch().catch(error)}
+      else test().catch(error);
+    });
   }
   function connect() {
     if (done) return;
