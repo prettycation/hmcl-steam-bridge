@@ -8,9 +8,7 @@ pub fn configure(cmd: &mut Command, dir: &Path) -> Result<()> {
     if !jar.is_file() { return Ok(()); }
     let path = jar.to_str().ok_or("Invalid game agent path")?;
     if path.contains(['=', '"']) { return Err("Invalid game agent path".into()); }
-    let mut opts = env::var_os("JAVA_TOOL_OPTIONS").unwrap_or_default();
-    opts.push(format!(" \"-javaagent:{path}\""));
-    cmd.env("JAVA_TOOL_OPTIONS", opts)
+    cmd.env("HMCL_STEAM_PRESENCE_AGENT", &jar)
        .env("HMCL_STEAM_PRESENCE_DIR", dir);
     Ok(())
 }

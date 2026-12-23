@@ -11,7 +11,7 @@ import java.util.stream.Stream;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-/** One launch request in HMCL's own JVM. No server, bytecode edits or account storage. */
+/** One launch request in HMCL's own JVM. No server or account storage. */
 public final class Bridge {
     private static final String PREFIX = "org.jackhuang.hmcl.";
     private final ClassLoader loader;
@@ -23,6 +23,16 @@ public final class Bridge {
     public static void premain(String args, Instrumentation vm) {
         String dir = System.getenv("HMCL_STEAM_SESSION");
         if (dir == null) return;
+        String presence = System.getenv("HMCL_STEAM_PRESENCE_AGENT");
+        if (presence != null) {
+            try {
+                vm.redefineModule(Object.class.getModule(), Set.of(),
+                        Map.of("jdk.internal.org.objectweb.asm", Set.of(Bridge.class.getModule())),
+                        Map.of(), Set.of(), Map.of());
+                Class.forName("bridge.PresenceHook").getMethod("install", Instrumentation.class, Path.class, String.class)
+                        .invoke(null, vm, Path.of(dir), presence);
+            } catch (Throwable ignored) { /* optional: launch without presence */ }
+        }
         Thread watcher = new Thread(() -> {
             Path work = Path.of(dir);
             try {

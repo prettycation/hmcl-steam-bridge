@@ -47,8 +47,18 @@ jobs:
         run: |
           javac --release 17 -d hmcl-classes agent/Bridge.java
           if ($LASTEXITCODE) { throw 'HMCL adapter compilation failed' }
+          javac -source 17 -target 17 --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -d hmcl-classes agent/PresenceHook.java
+          if ($LASTEXITCODE) { throw 'Launch hook compilation failed' }
           jar cfm hmcl-steam-agent.jar agent/MANIFEST.MF -C hmcl-classes .
           if ($LASTEXITCODE) { throw 'HMCL adapter packaging failed' }
+          $fixture = Get-ChildItem probe/agent/hook-fixture -Filter *.java -Recurse | ForEach-Object FullName
+          javac --release 17 -d hook-classes $fixture
+          if ($LASTEXITCODE) { throw 'Hook fixture compilation failed' }
+          $env:HMCL_STEAM_SESSION = (New-Item -ItemType Directory -Force hook-session).FullName
+          $env:HMCL_STEAM_PRESENCE_AGENT = (Resolve-Path probe/minecraft-presence-agent.jar).Path
+          java -javaagent:hmcl-steam-agent.jar -cp hook-classes org.jackhuang.hmcl.game.HMCLGameInstance
+          if ($LASTEXITCODE) { throw 'Launch hook fixture failed' }
+          Remove-Item Env:HMCL_STEAM_SESSION, Env:HMCL_STEAM_PRESENCE_AGENT
           cargo test --all-targets
           if ($LASTEXITCODE) { throw 'Bridge tests failed' }
           cargo build --release --locked

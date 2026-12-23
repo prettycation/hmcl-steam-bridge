@@ -13,7 +13,7 @@ public final class Bootstrap {
             // HMCL and its helper JVMs inherit JAVA_TOOL_OPTIONS too. Only the game
             // receives the launcher brand property through HMCL's game arguments.
             if (System.getenv("HMCL_STEAM_PRESENCE_DIR") != null
-                    && System.getProperty("minecraft.launcher.brand") == null) return;
+                    && !"steam".equals(args) && System.getProperty("minecraft.launcher.brand") == null) return;
             if (STARTED.compareAndSet(false, true)) Class.forName("presence.Presence").getMethod("premain", String.class, Instrumentation.class).invoke(null, args, vm);
         } catch (Throwable ignored) {
             // Presence is optional: never abort JVM initialization.

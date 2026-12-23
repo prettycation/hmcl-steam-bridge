@@ -22,7 +22,8 @@ function Test-LaunchRequest([bool] $picker) {
     $out = Join-Path $dir "stdout-$picker.txt"
     $arguments = 'live'
     if (!$picker) { $arguments += ' --id BridgeFixture' }
-    $process = Start-Process $cli -ArgumentList $arguments -RedirectStandardOutput $out -PassThru
+    $err = Join-Path $dir "stderr-$picker.txt"
+    $process = Start-Process $cli -ArgumentList $arguments -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
     try {
         for ($i=0; $i -lt 80; $i++) {
             if (Select-String -Path $out -Pattern 'HMCL requested sign-in' -Quiet) {
@@ -32,7 +33,7 @@ function Test-LaunchRequest([bool] $picker) {
             if ($process.HasExited) { throw 'Bridge exited before requesting sign-in' }
             Start-Sleep -Seconds 1
         }
-        throw "No sign-in prompt (picker=$picker)"
+        throw "No sign-in prompt (picker=$picker). Bridge output: $(Get-Content $out -Raw); errors: $(Get-Content $err -Raw)"
     } finally {
         if (!$process.HasExited) { taskkill.exe /T /F /PID $process.Id | Out-Null }
     }
