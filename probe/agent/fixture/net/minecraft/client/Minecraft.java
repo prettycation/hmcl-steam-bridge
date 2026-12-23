@@ -25,7 +25,7 @@ public class Minecraft implements Executor {
         public boolean isHardcore() { return false; }
     }
     public static class Key {
-        public String location() { return "minecraft:the_nether"; }
+        public String identifier() { return "minecraft:the_nether"; }
     }
     public static class World {
         Data data = new Data();

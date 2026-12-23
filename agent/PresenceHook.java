@@ -18,12 +18,13 @@ public final class PresenceHook {
         vm.redefineModule(Object.class.getModule(), Set.of(),
                 Map.of("jdk.internal.org.objectweb.asm", Set.of(PresenceHook.class.getModule())),
                 Map.of(), Set.of(), Map.of());
+        note(work, "presence-hook", "REGISTERED");
         vm.addTransformer(new ClassFileTransformer() {
             @Override public byte[] transform(ClassLoader loader, String name, Class<?> type,
                     ProtectionDomain protectionDomain, byte[] bytes) {
                 if (!TARGET.equals(name)) return null;
                 try {
-                    if (!supportsBuilder(loader)) return null;
+                    note(work, "presence-hook", "TARGET_SEEN");
                     ClassReader reader = new ClassReader(bytes);
                     ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
                     boolean[] found = {false};
@@ -33,42 +34,36 @@ public final class PresenceHook {
                             if (!method.equals("getLaunchOptions") || !desc.equals(DESCRIPTOR)) return next;
                             found[0] = true;
                             return new MethodVisitor(Opcodes.ASM8, next) {
-                                @Override public void visitInsn(int op) {
-                                    if (op == Opcodes.ARETURN) {
-                                        super.visitInsn(Opcodes.DUP);
-                                        super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, BUILDER, "getJavaAgents", "()Ljava/util/List;", false);
-                                        super.visitLdcInsn(agent + "=steam");
-                                        super.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/List", "add", "(Ljava/lang/Object;)Z", true);
-                                        super.visitInsn(Opcodes.POP);
-                                    }
-                                    super.visitInsn(op);
+                                @Override public void visitCode() {
+                                    super.visitCode();
+                                    // Copy the transient incoming list (HMCL's LauncherHelper passes
+                                    // it to LaunchOptions.Builder.setJavaAgents). No resource lookup
+                                    // or dependency on the builder's classloader at transform time.
+                                    super.visitTypeInsn(Opcodes.NEW, "java/util/ArrayList");
+                                    super.visitInsn(Opcodes.DUP);
+                                    super.visitVarInsn(Opcodes.ALOAD, 4);
+                                    super.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/util/ArrayList", "<init>(Ljava/util/Collection;)V", false);
+                                    super.visitInsn(Opcodes.DUP);
+                                    super.visitLdcInsn(agent + "=steam:" + work);
+                                    super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/ArrayList", "add", "(Ljava/lang/Object;)Z", false);
+                                    super.visitInsn(Opcodes.POP);
+                                    super.visitVarInsn(Opcodes.ASTORE, 4);
                                 }
                             };
                         }
                     }, 0);
-                    if (!found[0]) return null;
-                    Files.writeString(work.resolve("presence-hook"), "installed");
+                    if (!found[0]) { note(work, "presence-hook", "SIGNATURE_MISMATCH"); return null; }
+                    note(work, "presence-hook", "INSTALLED");
                     return writer.toByteArray();
                 } catch (Throwable ex) {
+                    note(work, "presence-hook", "ERROR_" + ex.getClass().getSimpleName());
                     return null; // preserve original game launch if unsupported
                 }
             }
         });
     }
 
-    private static boolean supportsBuilder(ClassLoader loader) throws Exception {
-        if (loader == null) return false;
-        try (var stream = loader.getResourceAsStream(BUILDER + ".class")) {
-            if (stream == null) return false;
-            boolean[] supported = {false};
-            new ClassReader(stream).accept(new ClassVisitor(Opcodes.ASM8) {
-                @Override public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] exceptions) {
-                    if (name.equals("getJavaAgents") && desc.equals("()Ljava/util/List;")
-                            && (access & Opcodes.ACC_PUBLIC) != 0) supported[0] = true;
-                    return null;
-                }
-            }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            return supported[0];
-        }
+    private static void note(Path dir, String name, String value) {
+        try { Files.writeString(dir.resolve(name), value); } catch (Exception ignored) {}
     }
 }

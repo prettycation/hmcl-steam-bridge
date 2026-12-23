@@ -14,9 +14,14 @@ if ($LASTEXITCODE) { throw 'Could not add shortcut' }
 $vdf = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes("$config/shortcuts.vdf"))
 if (!$vdf.Contains('hmcl-steam-gui.exe')) { throw 'Missing GUI target' }
 $files = @(Get-ChildItem "$config/grid" -File)
-if ($files.Count -ne 3) { throw 'Missing Minecraft artwork' }
+if ($files.Count -ne 4) { throw 'Missing Minecraft artwork' }
 $portrait = $files | Where-Object BaseName -Match '^\d+p$'
 if (!$portrait) { throw 'Missing portrait' }
+$icon = $files | Where-Object Name -Match '^\d+_icon\.ico$'
+if (!$icon -or !$vdf.Contains($icon.FullName)) { throw 'Missing shortcut icon path' }
+$ico = [IO.File]::ReadAllBytes($icon.FullName)
+if ([BitConverter]::ToUInt16($ico,2) -ne 1 -or [BitConverter]::ToUInt16($ico,4) -ne 1) { throw 'Invalid shortcut ICO' }
+Write-Host 'Verified downloaded Minecraft shortcut icon'
 [IO.File]::WriteAllText($portrait.FullName, 'custom')
 & ./target/release/hmcl-steam.exe add --live
 if ($LASTEXITCODE -or [IO.File]::ReadAllText($portrait.FullName) -ne 'custom') { throw 'Replaced custom cover' }

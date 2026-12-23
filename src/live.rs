@@ -25,9 +25,13 @@ impl Session {
         Ok(())
     }
 
-    pub fn start_sender(&self, pid: u32) -> Result<Option<crate::presence::Sender>> {
+    pub fn start_sender(&self, pid: u32, agent_arg: bool) -> Result<Option<crate::presence::Sender>> {
         if self.list { return Ok(None); }
-        crate::presence::Sender::start(self.dir.path(), pid)
+        crate::presence::Sender::start(self.dir.path(), pid, agent_arg)
+    }
+
+    pub fn hook_status(&self) -> Option<String> {
+        fs::read_to_string(self.dir.path().join("presence-hook")).ok()
     }
 
     pub fn requested(&self) -> Option<String> {

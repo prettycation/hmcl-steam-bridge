@@ -14,7 +14,7 @@ Download **Minecraft-Presence-Test-win64.zip** from the fixed test release. Extr
 
    This explicitly retargets an existing Minecraft shortcut owned by hmcl-steam-bridge to the test package, preserving its Steam shortcut ID and metadata. It refuses unrelated shortcuts. To select a specific instance add `--id "Instance name"`. To override detection add `--hmcl "D:\Games\HMCL.exe"`. A backup is saved when the shortcut is changed.
 4. Reopen Steam, click Play on Minecraft, and choose an instance if prompted. No manual game JVM arguments are needed. The bridge adds the presence agent to HMCL 3.17.3's transient game launch options and starts the sender in a hidden window when it recognizes the game process. Normal HMCL launches and saved instance settings are unaffected. Other HMCL versions with a different launch API may launch without presence.
-5. Ask a friend to check your desktop friends list as you enter and leave worlds, change game mode and difficulty, and join a multiplayer server. Share the generated `report-*.json` with the observed result. Closing Minecraft stops the sender.
+5. Ask a friend to check your desktop friends list as you enter and leave worlds, change game mode and difficulty, and join a multiplayer server. The shortcut icon is downloaded from the Minecraft Microsoft catalog, converted to ICO and registered during add, preserving custom artwork. Share the generated `report-*.json` with the observed result. Closing Minecraft stops the sender.
 
 If the report says `LOGIN_REQUIRED` or cached authentication failed, run Start.cmd again. The game may still launch when presence fails. `OTHER_SESSION_PLAYING` means Steam rejected concurrent play; the test does not force a takeover. The interaction between the Steam shortcut and the independent Steam session needs real testing.
 
@@ -33,3 +33,5 @@ To revert the shortcut to an installed stable bridge, exit Steam and edit its ta
 The refresh token is protected by Windows DPAPI for the current Windows user. Passwords and Guard codes are never persisted. Only approve login requests you initiated. Never share credentials, tokens or QR codes.
 
 The Java agent samples the Minecraft client approximately once a second. States include menu, singleplayer/multiplayer, game mode, difficulty, dimension and version when available. It omits unavailable information. The sender consumes only the recognized game's scoped heartbeat. The agent targets Java 17+ with stable 1.20/1.21 Mojang mappings and experimental named, Fabric intermediary and Forge SRG lookups. Older Java is ignored without loading the sampler. No mod is required. Real client/version compatibility remains experimental.
+
+The diagnostic report includes whether HMCL accepted the hook, whether the game command contained the agent and the sampler stage. It contains no full command line or credentials. GAME_EXITED_WITHOUT_STATE means the sender did not receive usable game state.

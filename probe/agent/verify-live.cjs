@@ -16,7 +16,8 @@ async function main(){
  fs.writeFileSync(otherControl,'MENU');
  const other=spawn('java',['-cp','fixture-classes','net.minecraft.client.Minecraft',otherControl],{env,stdio:'inherit'});
  const otherExit=new Promise((resolve,reject)=>{other.once('error',reject);other.once('exit',resolve)});
- const child=spawn('java',['-Dminecraft.launcher.brand=HMCL','-cp','fixture-classes','net.minecraft.client.Minecraft',control],{env,stdio:'inherit'});
+ const childEnv={...env};delete childEnv.HMCL_STEAM_PRESENCE_DIR;delete childEnv.JAVA_TOOL_OPTIONS;
+ const child=spawn('java',['-javaagent:'+path.resolve('minecraft-presence-agent.jar')+'=steam:'+scope,'-cp','fixture-classes','net.minecraft.client.Minecraft',control],{env:childEnv,stdio:'inherit'});
  let exited=false;
  const exit=new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code)=>{exited=true;resolve(code)})});
  try{
@@ -30,13 +31,13 @@ async function main(){
    }
    throw Error('Missing state: '+expected);
   };
-  const start=await wait('Main Menu');
+  const start=await wait('Main Menu | 26.3');
   fs.writeFileSync(control,'SINGLE');
-  assert.equal((await wait('Singleplayer | Survival | Normal | Nether')).session,start.session);
+  assert.equal((await wait('Singleplayer | Survival | Normal | Nether | 26.3')).session,start.session);
   fs.writeFileSync(control,'MULTI');
-  await wait('Multiplayer | Creative | Hard | Nether');
+  await wait('Multiplayer | Creative | Hard | Nether | 26.3');
   fs.writeFileSync(control,'MENU');
-  await wait('Main Menu');
+  await wait('Main Menu | 26.3');
   fs.writeFileSync(control,'STOP');
   assert.equal(await exit,0);
   assert.deepEqual(live.list(root,Date.now(),scope),[]);

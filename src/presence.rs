@@ -19,7 +19,7 @@ pub struct Sender {
 }
 
 impl Sender {
-    pub fn start(dir: &Path, pid: u32) -> Result<Option<Self>> {
+    pub fn start(dir: &Path, pid: u32, agent_arg: bool) -> Result<Option<Self>> {
         let script = env::current_exe()?.with_file_name("probe.cjs");
         if !script.is_file() || !script.with_file_name("minecraft-presence-agent.jar").is_file() {
             return Ok(None);
@@ -28,6 +28,7 @@ impl Sender {
             .arg(&script).arg("background")
             .env("HMCL_STEAM_PRESENCE_DIR", dir)
             .env("HMCL_STEAM_PRESENCE_PID", pid.to_string())
+            .env("HMCL_STEAM_PRESENCE_ARG", if agent_arg {"present"} else {"not_seen"})
             .current_dir(script.parent().unwrap())
             .creation_flags(0x08000000)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())

@@ -27,6 +27,8 @@ function Test-LaunchRequest([bool] $picker) {
     try {
         for ($i=0; $i -lt 80; $i++) {
             if (Select-String -Path $out -Pattern 'HMCL requested sign-in' -Quiet) {
+                Start-Sleep -Milliseconds 500
+                if ((Test-Path probe/minecraft-presence-agent.jar) -and !(Select-String -Path $out -Pattern "Presence hook: INSTALLED" -Quiet)) { throw "Real HMCL did not accept the presence hook: $(Get-Content $out -Raw)" }
                 Write-Host "HMCL Play invoked and requested account selection (picker=$picker)"
                 return
             }

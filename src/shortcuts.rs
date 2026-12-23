@@ -17,6 +17,8 @@ struct Entry {
     exe_range: Option<std::ops::Range<usize>>,
     options: Option<std::ops::Range<usize>>,
     start_dir: Option<std::ops::Range<usize>>,
+    icon: Option<std::ops::Range<usize>>,
+    end: usize,
     id: Option<u32>,
 }
 
@@ -26,7 +28,7 @@ fn scan(input: &mut &[u8], depth: usize, next: &mut u32, entries: &mut Vec<Entry
     loop {
         let (&kind,rest) = input.split_first().ok_or("Incomplete VDF")?;
         *input = rest;
-        if kind==8 { if depth==1 { entries.push(entry); } return Ok(()); }
+        if kind==8 { if depth==1 { entry.end=size-input.len()-1; entries.push(entry); } return Ok(()); }
         let key = string(input)?;
         if depth==0 {
             if kind!=0 { return Err("Invalid shortcut entry".into()); }
@@ -50,6 +52,9 @@ fn scan(input: &mut &[u8], depth: usize, next: &mut u32, entries: &mut Vec<Entry
                     if entry.start_dir.replace(start..start+s.len()).is_some() {
                         return Err("Ambiguous start directory".into());
                     }
+                }
+                else if key.eq_ignore_ascii_case(b"icon") {
+                    if entry.icon.replace(start..start+s.len()).is_some() { return Err("Ambiguous icon field".into()); }
                 }
                 else if key.eq_ignore_ascii_case(b"LaunchOptions") {
                     if entry.options.replace(start..start+s.len()).is_some() {
@@ -135,6 +140,25 @@ fn update_with_migration(old: &[u8], exe: &str, legacy: &str, dir: &str, options
     Ok((out, id))
 }
 
+fn assign_icon(data: &mut Vec<u8>, id: u32, icon: &str) -> Result<()> {
+    let mut input = data.strip_prefix(b"\0shortcuts\0").ok_or("Invalid shortcuts.vdf")?;
+    let (mut next, mut entries) = (0, vec![]);
+    scan(&mut input, 0, &mut next, &mut entries, data.len())?;
+    let entry = entries.into_iter().find(|e| e.id==Some(id) && e.name.eq_ignore_ascii_case(b"Minecraft")).ok_or("Missing Minecraft shortcut")?;
+    if let Some(range) = entry.icon {
+        let value = &data[range.clone()];
+        let default_exe = std::str::from_utf8(value).ok().and_then(|s| Path::new(s.trim_matches('"')).file_name())
+            .is_some_and(|s| s.eq_ignore_ascii_case("hmcl-steam.exe") || s.eq_ignore_ascii_case("hmcl-steam-gui.exe"));
+        if value.is_empty() || default_exe { data.splice(range, icon.bytes()); }
+    } else {
+        let mut field = b"\x01icon\0".to_vec();
+        field.extend(icon.bytes());
+        field.push(0);
+        data.splice(entry.end..entry.end, field);
+    }
+    Ok(())
+}
+
 fn artwork(dir: &Path, id: u32) -> Result<()> {
     use std::os::windows::process::CommandExt;
     let grid = dir.join("grid");
@@ -169,16 +193,18 @@ pub fn install(dir: &Path, options: &str, replace_bridge: bool) -> Result<()> {
     let cli = stable_exe(std::env::current_exe()?);
     let exe = cli.with_file_name("hmcl-steam-gui.exe");
     if !exe.is_file() { return Err("Keep hmcl-steam-gui.exe beside hmcl-steam.exe.".into()); }
-    let (data, id) = update_with_migration(&old,exe.to_str().ok_or("Invalid executable path")?,
+    let (mut data, id) = update_with_migration(&old,exe.to_str().ok_or("Invalid executable path")?,
         cli.to_str().ok_or("Invalid CLI path")?,
         exe.parent().unwrap().to_str().ok_or("Invalid directory")?,
         options, replace_bridge)?;
-    save(dir, &file, existing, &old, &data)?;
     if std::env::var_os("HMCL_STEAM_NO_ART").is_none() {
         if let Err(e) = artwork(dir, id) {
-            eprintln!("Shortcut saved. Could not complete artwork. Run add again to retry. {e}");
+            eprintln!("Could not complete artwork. Run add again to retry. {e}");
         }
     }
+    let icon = dir.join("grid").join(format!("{id}_icon.ico"));
+    if icon.is_file() { assign_icon(&mut data, id, icon.to_str().ok_or("Invalid icon path")?)?; }
+    save(dir, &file, existing, &old, &data)?;
     Ok(())
 }
 
@@ -265,4 +291,15 @@ fn explicitly_retarget_existing_bridge() {
     assert!(update_with_migration(&old, r"D:\Test\hmcl-steam-gui.exe", "unused", r"D:\Test", "live", false).is_err());
     let other = update(EMPTY, r"C:\Other\launcher.exe", "unused", r"C:\Other", "live").unwrap().0;
     assert!(update_with_migration(&other, r"D:\Test\hmcl-steam-gui.exe", "unused", r"D:\Test", "live", true).is_err());
+}
+
+
+#[test]
+fn sets_empty_icon_preserves_custom_and_shortcut_id() {
+    let (mut data,id)=update(EMPTY,"bridge.exe","unused","dir","live").unwrap();
+    assign_icon(&mut data,id,r"C:\Steam\grid\minecraft.ico").unwrap();
+    assert!(String::from_utf8_lossy(&data).contains(r"C:\Steam\grid\minecraft.ico"));
+    let before=data.clone();
+    assign_icon(&mut data,id,r"C:\Steam\grid\another.ico").unwrap();
+    assert_eq!(before,data);
 }

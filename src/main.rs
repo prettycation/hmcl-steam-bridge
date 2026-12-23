@@ -112,6 +112,7 @@ fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
                 if let Some(mode) = s.requested() {
                     if mode == "login" { println!("HMCL requested sign-in."); }
                     else { println!("Launch requested in HMCL."); }
+                    if let Some(status) = s.hook_status() { println!("Presence hook: {status}"); }
                     reported = true;
                 }
             }
@@ -138,7 +139,11 @@ fn launch(path: &Path, session: Option<&live::Session>) -> Result<()> {
                     // Scope the sender to this game PID and launch directory. Never
                     // let Steam presence failures prevent Minecraft from running.
                     let _sender = session.and_then(|s| {
-                        match s.start_sender(id.as_u32()) {
+                        let agent_arg = p.cmd().iter().any(|arg| {
+                            let value=arg.to_string_lossy().to_ascii_lowercase();
+                            value.starts_with("-javaagent:") && value.contains("minecraft-presence-agent.jar")
+                        });
+                        match s.start_sender(id.as_u32(), agent_arg) {
                             Ok(sender) => sender,
                             Err(e) => { eprintln!("Presence sender unavailable: {e}"); None }
                         }

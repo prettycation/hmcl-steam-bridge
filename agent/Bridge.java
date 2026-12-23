@@ -31,7 +31,10 @@ public final class Bridge {
                         Map.of(), Set.of(), Map.of());
                 Class.forName("bridge.PresenceHook").getMethod("install", Instrumentation.class, Path.class, String.class)
                         .invoke(null, vm, Path.of(dir), presence);
-            } catch (Throwable ignored) { /* optional: launch without presence */ }
+            } catch (Throwable e) {
+                try { Files.writeString(Path.of(dir).resolve("presence-hook"), "INSTALL_ERROR_" + e.getClass().getSimpleName()); }
+                catch (Exception ignored) {}
+            }
         }
         Thread watcher = new Thread(() -> {
             Path work = Path.of(dir);

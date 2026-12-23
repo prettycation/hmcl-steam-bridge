@@ -19,21 +19,25 @@ public final class Presence {
     private static final String SESSION = UUID.randomUUID().toString();
 
     public static void premain(String args, Instrumentation vm) {
-        Thread worker = new Thread(() -> run(vm), "Minecraft Presence");
+        Thread worker = new Thread(() -> run(vm, args), "Minecraft Presence");
         worker.setDaemon(true);
         worker.start();
     }
 
-    private static void run(Instrumentation vm) {
+    private static void run(Instrumentation vm, String args) {
         Path file = null;
+        Path diagnostic = null;
         try {
             String root = System.getenv("LOCALAPPDATA");
-            if (root == null) return;
-            String scope = System.getenv("HMCL_STEAM_PRESENCE_DIR");
+            
+            String scope = args != null && args.startsWith("steam:") ? args.substring(6) : System.getenv("HMCL_STEAM_PRESENCE_DIR");
+            if (scope == null && root == null) return;
             Path dir = scope == null ? Path.of(root, "HMCL-Steam-Bridge", "PresenceProbe", "live") : Path.of(scope);
             if (scope == null) Files.createDirectories(dir);
             else if (!Files.isDirectory(dir)) return;
             file = dir.resolve(PID + ".state");
+            diagnostic = dir.resolve(PID + ".diagnostic");
+            note(diagnostic, "WAITING_FOR_CLIENT");
             Path dest = file;
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 try { Files.deleteIfExists(dest); } catch (IOException ignored) {}
@@ -51,18 +55,27 @@ public final class Presence {
                 for (Class<?> c : vm.getAllLoadedClasses()) {
                     if (!names.contains(c.getName())) continue;
                     String version = version(c);
+                    note(diagnostic, "CLIENT_FOUND_" + version + "_" + c.getName());
                     List<String[]> candidates = new ArrayList<>(List.of(NAMED, INTERMEDIARY, SRG));
                     String map = mappings.getProperty(version);
                     if (map != null) candidates.add(map.split(","));
+                    // Unknown or renamed version.json: a unique matching obfuscated
+                    // class and exact members is a safe fallback across patch versions.
+                    if (map == null) {
+                        Set<String> matching = new HashSet<>();
+                        for (Object value : mappings.values()) if (value.toString().startsWith(c.getName() + ",")) matching.add(value.toString());
+                        if (matching.size() == 1) candidates.add(matching.iterator().next().split(","));
+                    }
                     for (String[] row : candidates) {
                         if (!row[0].equals(c.getName())) continue;
                         try {
                             Client candidate = new Client(c, row, version);
                             if (candidate.instance() instanceof Executor) {
                                 client = candidate;
+                                note(diagnostic, "BOUND_" + version);
                                 break;
                             }
-                        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
+                        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) { note(diagnostic, "BIND_ERROR_" + version + "_" + e.getClass().getSimpleName()); }
                     }
                     if (client != null) break;
                 }
@@ -83,21 +96,28 @@ public final class Presence {
                     String content = "1|" + SESSION + "|" + System.currentTimeMillis() + "|" + selected.version + "|" + snapshot + "\n";
                     Path tmp = dir.resolve(PID + ".tmp");
                     Files.writeString(tmp, content, StandardCharsets.UTF_8);
-                    try { Files.move(tmp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+                    try { Files.move(tmp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); note(diagnostic, "SAMPLING_" + selected.version); }
                     catch (IOException e) {
+                        note(diagnostic, "HEARTBEAT_WRITE_RETRY_" + e.getClass().getSimpleName());
                         // A concurrent reader can briefly lock the destination on Windows.
                         Files.deleteIfExists(tmp);
                     }
                 } catch (TimeoutException ignored) {
+                    note(diagnostic, "CLIENT_THREAD_BUSY");
                     // Do not queue more samples if the client thread is busy.
-                } catch (ExecutionException ignored) { pending = null; }
+                } catch (ExecutionException e) { note(diagnostic, "SAMPLE_ERROR_" + e.getCause().getClass().getSimpleName()); pending = null; }
                 Thread.sleep(1000);
             }
         } catch (Throwable e) {
-            System.err.println("[Minecraft Presence] " + e.getClass().getSimpleName());
+            note(diagnostic, "AGENT_ERROR_" + e.getClass().getSimpleName());
         } finally {
             if (file != null) try { Files.deleteIfExists(file); } catch (IOException ignored) {}
         }
+    }
+
+    private static void note(Path file, String value) {
+        if (file == null) return;
+        try { Files.writeString(file, value); } catch (IOException ignored) {}
     }
 
     private static String version(Class<?> c) {

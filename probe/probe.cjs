@@ -52,7 +52,20 @@ let done = false,
   busy = false,
   active = false,
   round;
+function collectDiagnostics() {
+  if(!background || !scope)return;
+  const read=(name)=>{
+    try {const value=fs.readFileSync(path.join(scope,name),'utf8').trim();return /^[a-zA-Z0-9_.+$-]{1,180}$/.test(value)?value:null}catch{return null}
+  };
+  const next={hook:read('presence-hook'),gameAgentArgument:process.env.HMCL_STEAM_PRESENCE_ARG,agents:[]};
+  try{
+    const pids=new Set(fs.readdirSync(scope).filter(n=>/^\d+\.(bootstrap|diagnostic|state)$/.test(n)).map(n=>n.split('.')[0]));
+    for(const pid of pids)next.agents.push({pid:Number(pid),bootstrap:read(pid+'.bootstrap'),sampler:read(pid+'.diagnostic')});
+  }catch{}
+  if(next.hook || next.agents.length || !log.diagnostics)log.diagnostics=next;
+}
 function save() {
+  collectDiagnostics();
   if (!offline) fs.writeFileSync(out, JSON.stringify(log, null, 2));
 }
 function sendActivity(id) {
@@ -83,6 +96,7 @@ function finish(result) {
   try {
     c.logOff();
   } catch {}
+  if(background && result==='GAME_EXITED' && !log.updates?.length) result='GAME_EXITED_WITHOUT_STATE';
   log.result = result;
   if (offline) return;
   try {
@@ -188,6 +202,7 @@ async function watch() {
   const deadline=Date.now()+600000;
   let session=null,last=null,lastSent=0;
   while(!done){
+    if(background)collectDiagnostics();
     const entries=live.list(undefined, Date.now(), scope).filter(s=>!background || s.pid===gamePid);
     if(entries.length>1)return finish('MULTIPLE_GAME_SESSIONS');
     const sample=entries[0];
@@ -258,6 +273,7 @@ async function main() {
     log.source='steam shortcut';
     log.stage='background';
     log.gamePid=gamePid;
+    collectDiagnostics();
     if(!scope || !path.isAbsolute(scope) || !Number.isSafeInteger(gamePid) || gamePid<=0 || stopped())return finish('INVALID_SESSION');
     setInterval(()=>{if(stopped())finish('GAME_EXITED')},500);
   }

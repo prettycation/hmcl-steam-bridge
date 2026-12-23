@@ -26,6 +26,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
       - name: Build and test the Minecraft agent
         working-directory: probe
         shell: pwsh
@@ -34,12 +38,15 @@ jobs:
           if ($LASTEXITCODE) { throw 'Agent compilation failed' }
           javac --release 8 -d classes agent/Bootstrap.java
           if ($LASTEXITCODE) { throw 'Bootstrap compilation failed' }
+          python agent/check-263.py
+          if ($LASTEXITCODE) { throw 'Minecraft 26.3 member check failed' }
           python agent/mappings.py
           if ($LASTEXITCODE) { throw 'Mapping generation failed' }
           jar cfm minecraft-presence-agent.jar agent/MANIFEST.MF -C classes .
           if ($LASTEXITCODE) { throw 'Agent packaging failed' }
           javac --release 17 -d fixture-classes agent/fixture/net/minecraft/client/Minecraft.java
           if ($LASTEXITCODE) { throw 'Fixture compilation failed' }
+          '{"id":"26.3","name":"26.3"}' | Set-Content fixture-classes/version.json -Encoding ascii
           node agent/verify-live.cjs
           if ($LASTEXITCODE) { throw 'Agent integration check failed' }
       - name: Build and test the Steam shortcut bridge
@@ -63,6 +70,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Bridge tests failed' }
           cargo build --release --locked
           if ($LASTEXITCODE) { throw 'Bridge build failed' }
+      - name: Verify Steam artwork and shortcut icon
+        timeout-minutes: 4
+        run: ./agent/steam.ps1
       - name: Exercise actual HMCL launcher
         timeout-minutes: 6
         run: ./agent/smoke.ps1
